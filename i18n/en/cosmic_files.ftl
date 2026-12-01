@@ -28,6 +28,15 @@ name = Name
 modified = Modified
 trashed-on = Trashed
 size = Size
+# Vinous Files: list view columns
+column-type = Type
+column-permissions = Permissions
+column-type-folder = Folder
+# Vinous Files: header buttons
+toolbar-back = Back
+toolbar-forward = Forward
+toolbar-up = Parent folder
+toolbar-search = Search
 
 # Progress footer
 details = Details

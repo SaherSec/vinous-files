@@ -51,10 +51,11 @@ use walkdir::WalkDir;
 use crate::app::{Action, PreviewItem, PreviewKind};
 use crate::clipboard::{ClipboardCopy, ClipboardKind, ClipboardPaste};
 use crate::config::{
-    ContextActionPreset, DesktopConfig, ICON_SCALE_MAX, ICON_SIZE_GRID, IconSizes, TabConfig,
+    Column, ContextActionPreset, DesktopConfig, ICON_SCALE_MAX, ICON_SIZE_GRID, IconSizes, TabConfig,
     ThumbCfg,
 };
 use crate::dialog::DialogKind;
+use crate::layout_view::ColumnWidth;
 use crate::large_image::{
     LargeImageManager, decode_large_image, exceeds_memory_limit, should_use_dedicated_worker,
     should_use_tiling,
@@ -1776,6 +1777,8 @@ pub enum Message {
     DoubleClick(Option<usize>),
     ClickRelease(Option<usize>),
     Config(TabConfig),
+    /// Vinous Files: the list view's columns changed.
+    Columns(crate::config::Columns),
     ContextAction(Action),
     RightClickBackground,
     Surface(cosmic::surface::Action<Message>),
@@ -2803,6 +2806,8 @@ impl fmt::Debug for SearchContextWrapper {
 pub struct Tab {
     //TODO: make more items private
     pub location: Location,
+    /// Vinous Files: the list view's columns (from the app's config).
+    pub columns: crate::config::Columns,
     pub location_ancestors: Vec<(Location, String)>,
     pub location_title: String,
     /// Breadcrumb whose context menu is open, drawn as active while it shows
@@ -2947,6 +2952,7 @@ impl Tab {
         let location_title = location.title();
         let history = vec![location.clone()];
         Self {
+            columns: crate::config::Columns::default(),
             location,
             location_ancestors,
             location_title,
@@ -3722,6 +3728,9 @@ impl Tab {
                         }
                     }
                 }
+            }
+            Message::Columns(columns) => {
+                self.columns = columns;
             }
             Message::Config(config) => {
                 // View is preserved for existing tabs
@@ -5350,11 +5359,9 @@ impl Tab {
         row = row.push(widget::space::horizontal().width(Length::Fixed(space_s.into())));
         w += f32::from(space_s);
 
-        //TODO: allow resizing?
-        let name_width = 300.0;
-        let modified_width = 200.0;
-        let size_width = 100.0;
-        let condensed = size.width < (name_width + modified_width + size_width);
+        // Vinous Files: the configured columns.
+        let list_columns = crate::layout_view::list_columns(&self.columns);
+        let condensed = size.width < crate::layout_view::list_min_width(&self.columns);
 
         let (sort_name, sort_direction, _) = self.sort_options();
         let heading_item = |name, width, msg| {
@@ -5378,23 +5385,24 @@ impl Tab {
                 .into()
         };
 
-        let heading_row = widget::row::with_children([
-            heading_item(fl!("name"), Length::Fill, HeadingOptions::Name),
-            if self.location.is_trash() {
-                heading_item(
-                    fl!("trashed-on"),
-                    Length::Fixed(modified_width),
-                    HeadingOptions::TrashedOn,
-                )
-            } else {
-                heading_item(
-                    fl!("modified"),
-                    Length::Fixed(modified_width),
-                    HeadingOptions::Modified,
-                )
-            },
-            heading_item(fl!("size"), Length::Fixed(size_width), HeadingOptions::Size),
-        ])
+        let is_trash = self.location.is_trash();
+        let heading_row = widget::row::with_children(list_columns.iter().map(|&(column, width)| {
+            let width = column_length(width);
+            match column {
+                Column::Name => heading_item(fl!("name"), width, HeadingOptions::Name),
+                Column::Modified if is_trash => {
+                    heading_item(fl!("trashed-on"), width, HeadingOptions::TrashedOn)
+                }
+                Column::Modified => heading_item(fl!("modified"), width, HeadingOptions::Modified),
+                Column::Size => heading_item(fl!("size"), width, HeadingOptions::Size),
+                // Not sortable (yet): a plain heading.
+                Column::Type | Column::Permissions | Column::Owner | Column::Unknown => {
+                    widget::text::heading(column_title(column)).width(width).into()
+                }
+            }
+        }))
+        // The rows' spacing too, so each heading sits over its column.
+        .spacing(space_xxs)
         .align_y(Alignment::Center)
         .height(Length::Fixed((space_m + 4).into()))
         .padding([0, space_xxs]);
@@ -6025,11 +6033,9 @@ impl Tab {
         } = self.config;
 
         let size = self.size_opt.get().unwrap_or_else(|| Size::new(0.0, 0.0));
-        //TODO: allow resizing?
-        let name_width = 300.0;
-        let modified_width = 200.0;
-        let size_width = 100.0;
-        let condensed = size.width < (name_width + modified_width + size_width);
+        // Vinous Files: the configured columns.
+        let list_columns = crate::layout_view::list_columns(&self.columns);
+        let condensed = size.width < crate::layout_view::list_min_width(&self.columns);
         let is_search = matches!(self.location, Location::Search(..));
         let icon_size = if condensed || is_search {
             icon_sizes.list_condensed()
@@ -6168,6 +6174,39 @@ impl Tab {
                         }
                     };
 
+                    // Vinous Files: the text of each configured column.
+                    let cell_text = |column: Column| -> String {
+                        use std::os::unix::fs::MetadataExt;
+                        match column {
+                            Column::Modified => modified_text.clone(),
+                            Column::Size => size_text.clone(),
+                            Column::Type => {
+                                if item.metadata.is_dir() {
+                                    fl!("column-type-folder")
+                                } else {
+                                    item.mime.essence_str().to_string()
+                                }
+                            }
+                            // Local files only: for a remote (GVFS) item it
+                            // would mean another stat over the network.
+                            Column::Permissions => match &item.metadata {
+                                ItemMetadata::Path { metadata, .. } => {
+                                    crate::layout_view::format_mode(metadata.mode(), metadata.is_dir())
+                                }
+                                _ => String::new(),
+                            },
+                            Column::Owner => match &item.metadata {
+                                ItemMetadata::Path { metadata, .. } => {
+                                    uzers::get_user_by_uid(metadata.uid())
+                                        .and_then(|u| u.name().to_str().map(ToOwned::to_owned))
+                                        .unwrap_or_default()
+                                }
+                                _ => String::new(),
+                            },
+                            Column::Name | Column::Unknown => String::new(),
+                        }
+                    };
+
                     let row = if condensed {
                         widget::row::with_children([
                             widget::icon::icon(item.icon_handle_list_condensed.clone())
@@ -6186,7 +6225,8 @@ impl Tab {
                         .align_y(Alignment::Center)
                         .spacing(space_xxs)
                     } else if is_search {
-                        widget::row::with_children([
+                        column_row(
+                            &list_columns,
                             widget::icon::icon(item.icon_handle_list_condensed.clone())
                                 .content_fit(ContentFit::Contain)
                                 .size(icon_size)
@@ -6208,18 +6248,14 @@ impl Tab {
                             ])
                             .width(Length::Fill)
                             .into(),
-                            widget::text::body(modified_text.clone())
-                                .width(Length::Fixed(modified_width))
-                                .into(),
-                            widget::text::body(size_text.clone())
-                                .width(Length::Fixed(size_width))
-                                .into(),
-                        ])
+                            &cell_text,
+                        )
                         .height(Length::Fixed(f32::from(row_height)))
                         .align_y(Alignment::Center)
                         .spacing(space_xxs)
                     } else {
-                        widget::row::with_children([
+                        column_row(
+                            &list_columns,
                             widget::icon::icon(item.icon_handle_list.clone())
                                 .content_fit(ContentFit::Contain)
                                 .size(icon_size)
@@ -6227,13 +6263,8 @@ impl Tab {
                             Item::list_display_name(item.display_name.clone())
                                 .width(Length::Fill)
                                 .into(),
-                            widget::text::body(modified_text.clone())
-                                .width(Length::Fixed(modified_width))
-                                .into(),
-                            widget::text::body(size_text.clone())
-                                .width(Length::Fixed(size_width))
-                                .into(),
-                        ])
+                            &cell_text,
+                        )
                         .height(Length::Fixed(f32::from(row_height)))
                         .align_y(Alignment::Center)
                         .spacing(space_xxs)
@@ -6299,7 +6330,8 @@ impl Tab {
                             .spacing(space_xxs)
                             .into()
                         } else if is_search {
-                            widget::row::with_children([
+                            column_row(
+                                &list_columns,
                                 widget::icon::icon(item.icon_handle_list_condensed.clone())
                                     .content_fit(ContentFit::Contain)
                                     .size(icon_size)
@@ -6321,18 +6353,14 @@ impl Tab {
                                 ])
                                 .width(Length::Fill)
                                 .into(),
-                                widget::text::body(modified_text.clone())
-                                    .width(Length::Fixed(modified_width))
-                                    .into(),
-                                widget::text::body(size_text.clone())
-                                    .width(Length::Fixed(size_width))
-                                    .into(),
-                            ])
+                                &cell_text,
+                            )
                             .align_y(Alignment::Center)
                             .spacing(space_xxs)
                             .into()
                         } else {
-                            widget::row::with_children([
+                            column_row(
+                                &list_columns,
                                 widget::icon::icon(item.icon_handle_list.clone())
                                     .content_fit(ContentFit::Contain)
                                     .size(icon_size)
@@ -6340,13 +6368,8 @@ impl Tab {
                                 Item::list_display_name(item.display_name.clone())
                                     .width(Length::Fill)
                                     .into(),
-                                widget::text(modified_text)
-                                    .width(Length::Fixed(modified_width))
-                                    .into(),
-                                widget::text::body(size_text)
-                                    .width(Length::Fixed(size_width))
-                                    .into(),
-                            ])
+                                &cell_text,
+                            )
                             .align_y(Alignment::Center)
                             .spacing(space_xxs)
                             .into()
@@ -8001,4 +8024,47 @@ mod tests {
         }
         Ok(())
     }
+}
+
+// Vinous Files: list view columns.
+
+fn column_length(width: ColumnWidth) -> Length {
+    match width {
+        ColumnWidth::Fill => Length::Fill,
+        ColumnWidth::Fixed(w) => Length::Fixed(w),
+    }
+}
+
+fn column_title(column: Column) -> String {
+    match column {
+        Column::Name => fl!("name"),
+        Column::Size => fl!("size"),
+        Column::Modified => fl!("modified"),
+        Column::Type => fl!("column-type"),
+        Column::Permissions => fl!("column-permissions"),
+        Column::Owner => fl!("owner"),
+        Column::Unknown => String::new(),
+    }
+}
+
+/// A list row: the icon, then the configured columns in order (`name` is
+/// the Name column's element, already set to fill).
+fn column_row<'a>(
+    list_columns: &[(Column, ColumnWidth)],
+    icon: Element<'a, Message>,
+    name: Element<'a, Message>,
+    cell_text: &dyn Fn(Column) -> String,
+) -> widget::Row<'a, Message, cosmic::Theme> {
+    let mut name = Some(name);
+    let mut row = widget::row::with_capacity(list_columns.len() + 1).push(icon);
+    for &(column, width) in list_columns {
+        if column == Column::Name {
+            if let Some(name) = name.take() {
+                row = row.push(name);
+            }
+        } else {
+            row = row.push(widget::text::body(cell_text(column)).width(column_length(width)));
+        }
+    }
+    row
 }

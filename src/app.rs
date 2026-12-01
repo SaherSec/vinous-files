@@ -35,7 +35,9 @@ use cosmic::widget::menu::action::MenuAction;
 use cosmic::widget::menu::key_bind::KeyBind;
 use cosmic::widget::segmented_button::{self, Entity, ReorderEvent};
 use cosmic::widget::{self, icon, settings, space};
-use cosmic::{Application, ApplicationExt, Element, cosmic_theme, executor, surface, theme};
+use cosmic::{
+    Application, ApplicationExt, Apply, Element, cosmic_theme, executor, surface, theme,
+};
 use mime_guess::Mime;
 use notify_debouncer_full::notify::{self, RecommendedWatcher};
 use notify_debouncer_full::{DebouncedEvent, Debouncer, RecommendedCache, new_debouncer};
@@ -60,8 +62,8 @@ use crate::clipboard::{
     ClipboardPasteText, ClipboardPasteVideo,
 };
 use crate::config::{
-    AppTheme, Config, DesktopConfig, Favorite, IconSizes, State, TIME_CONFIG_ID, TabConfig,
-    TimeConfig, TypeToSearch,
+    AppTheme, Config, DesktopConfig, Favorite, IconSizes, Side, SidebarSection, State,
+    TIME_CONFIG_ID, TabConfig, TimeConfig, ToolbarItem, TypeToSearch,
 };
 use crate::dialog::{Dialog, DialogKind, DialogMessage, DialogResult, DialogSettings};
 use crate::key_bind::key_binds;
@@ -330,6 +332,19 @@ impl MenuAction for NavMenuAction {
     }
 }
 
+/// Vinous Files: the same sidebar menu actions, as the app's own messages
+/// (for the sidebar on the right, which the app draws itself).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NavMenuActionLocal(NavMenuAction);
+
+impl MenuAction for NavMenuActionLocal {
+    type Message = Message;
+
+    fn message(&self) -> Self::Message {
+        Message::NavMenuAction(self.0)
+    }
+}
+
 /// Messages that are used specifically by our [`App`].
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -371,6 +386,8 @@ pub enum Message {
     MoveToResult(DialogResult),
     NavBarClose(Entity),
     NavBarContext(Entity),
+    /// Vinous Files: a sidebar item chosen in the right-hand sidebar.
+    NavSelect(Entity),
     NavMenuAction(NavMenuAction),
     NetworkAuth(MounterKey, String, MounterAuth, mpsc::Sender<MounterAuth>),
     NetworkDriveInput(String),
@@ -1178,6 +1195,7 @@ impl App {
             scrollable_id,
             window_id,
         );
+        tab.columns = self.config.columns.clone();
         tab.mode = match self.mode {
             Mode::App => tab::Mode::App,
             Mode::Desktop => {
@@ -1688,11 +1706,17 @@ impl App {
         let tabs: Box<[_]> = self.tab_model.iter().collect();
         // Update main conf and each tab with the new config
         let commands = std::iter::once(cosmic::command::set_theme(self.config.app_theme.theme()))
-            .chain(tabs.into_iter().map(|entity| {
-                self.update(Message::TabMessage(
-                    Some(entity),
-                    tab::Message::Config(self.config.tab),
-                ))
+            .chain(tabs.into_iter().flat_map(|entity| {
+                [
+                    self.update(Message::TabMessage(
+                        Some(entity),
+                        tab::Message::Config(self.config.tab),
+                    )),
+                    self.update(Message::TabMessage(
+                        Some(entity),
+                        tab::Message::Columns(self.config.columns.clone()),
+                    )),
+                ]
             }));
         Task::batch(commands)
     }
@@ -1737,97 +1761,335 @@ impl App {
         }
     }
 
+    /// COSMIC Files' search field or button (the header's `Search` item).
+    fn search_header(&self) -> Element<'_, Message> {
+        let mut elements: Vec<Element<'_, Message>> = Vec::with_capacity(1);
+
+        if let Some(term) = self.search_get() {
+            if self.core.is_condensed() {
+                elements.push(
+                    //TODO: selected state is not appearing different
+                    widget::button::icon(icon::from_name("system-search-symbolic"))
+                        .on_press(Message::SearchClear)
+                        .padding(8)
+                        .selected(true)
+                        .into(),
+                );
+            } else {
+                elements.push(
+                    widget::text_input::search_input("", term)
+                        .width(Length::Fixed(240.0))
+                        .id(self.search_id.clone())
+                        .on_clear(Message::SearchClear)
+                        .on_input(Message::SearchInput)
+                        .into(),
+                );
+            }
+        } else {
+            elements.push(
+                widget::button::icon(icon::from_name("system-search-symbolic"))
+                    .on_press(Message::SearchActivate)
+                    .padding(8)
+                    .into(),
+            );
+        }
+
+        elements.pop().unwrap_or_else(|| widget::space::horizontal().width(Length::Shrink).into())
+    }
+
+    /// Vinous Files: the sidebar, drawn by the app (on the right).
+    fn right_nav(&self) -> Element<'_, Message> {
+        let mut nav = cosmic::widget::nav_bar(&self.nav_model, Message::NavSelect)
+            .drag_id(self.nav_drag_id)
+            .on_dnd_enter(|entity, _| Message::DndEnterNav(entity))
+            .on_dnd_leave(|_| Message::DndExitNav)
+            .on_dnd_drop(|entity, data, action| Message::DndDropNav(entity, data, action))
+            .on_context(Message::NavBarContext)
+            .on_close(Message::NavBarClose)
+            .on_middle_press(|entity| Message::NavMenuAction(NavMenuAction::OpenInNewTab(entity)))
+            .context_menu(Some(cosmic::widget::menu::nav_context(
+                &HashMap::new(),
+                self.nav_context_items(NavMenuActionLocal),
+            )))
+            .close_icon(icon::from_name("media-eject-symbolic").size(16).icon());
+        #[cfg(feature = "wayland")]
+        {
+            nav = nav
+                .window_id_maybe(self.core.main_window_id())
+                .on_surface_action(Message::Surface);
+        }
+        let mut nav = nav.into_container();
+        if !self.core.is_condensed() {
+            nav = nav.max_width(280);
+        }
+        nav.width(Length::Shrink).height(Length::Fill).into()
+    }
+
+    /// Vinous Files: one header item (`Menu` and `Search` are COSMIC Files'
+    /// own; the others are buttons for actions it has in its menus).
+    fn header_item(&self, item: ToolbarItem) -> Option<Element<'_, Message>> {
+        let button = |icon_name: &'static str, label: String, action: Action| -> Element<'_, Message> {
+            widget::tooltip(
+                widget::button::icon(icon::from_name(icon_name))
+                    .on_press(action.message(None))
+                    .padding(8),
+                widget::text::body(label),
+                widget::tooltip::Position::Bottom,
+            )
+            .into()
+        };
+        let tab = self.tab_model.active_data::<Tab>();
+        Some(match item {
+            ToolbarItem::Menu => menu::menu_bar(
+                &self.core,
+                tab,
+                &self.config,
+                &self.modifiers,
+                &self.key_binds,
+                self.clipboard_has_content(),
+            ),
+            ToolbarItem::Search => self.search_header(),
+            ToolbarItem::Back => button("go-previous-symbolic", fl!("toolbar-back"), Action::HistoryPrevious),
+            ToolbarItem::Forward => button("go-next-symbolic", fl!("toolbar-forward"), Action::HistoryNext),
+            ToolbarItem::Up => button("go-up-symbolic", fl!("toolbar-up"), Action::LocationUp),
+            ToolbarItem::NewFolder => button("folder-new-symbolic", fl!("new-folder"), Action::NewFolder),
+            ToolbarItem::ViewToggle => {
+                if tab.is_some_and(|t| t.config.view == tab::View::Grid) {
+                    button("view-list-symbolic", fl!("list-view"), Action::TabViewList)
+                } else {
+                    button("view-grid-symbolic", fl!("grid-view"), Action::TabViewGrid)
+                }
+            }
+            ToolbarItem::ShowHidden => button(
+                "view-reveal-symbolic",
+                fl!("show-hidden-files"),
+                Action::ToggleShowHidden,
+            ),
+            ToolbarItem::Reload => button("view-refresh-symbolic", fl!("reload-folder"), Action::Reload),
+            ToolbarItem::Spacer | ToolbarItem::Unknown => return None,
+        })
+    }
+
+    /// The sidebar's context menu items, for either action type (libcosmic's
+    /// sidebar on the left, Vinous Files' own on the right).
+    fn nav_context_items<A: MenuAction + Clone>(
+        &self,
+        wrap: impl Fn(NavMenuAction) -> A,
+    ) -> Vec<Vec<widget::menu::Item<A, String>>> {
+        let items = self.nav_model.iter().map(|entity| {
+            let favorite_index_opt = self.nav_model.data::<FavoriteIndex>(entity);
+            let location_opt = self.nav_model.data::<Location>(entity);
+
+            let mut items: Vec<widget::menu::Item<A, String>> = Vec::with_capacity(7);
+
+            if location_opt
+                .and_then(Location::path_opt)
+                .is_some_and(|x| x.is_file())
+            {
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("open"),
+                    None,
+                    wrap(NavMenuAction::Open(entity)),
+                ));
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("menu-open-with"),
+                    None,
+                    wrap(NavMenuAction::OpenWith(entity)),
+                ));
+            } else {
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("open-in-new-tab"),
+                    None,
+                    wrap(NavMenuAction::OpenInNewTab(entity)),
+                ));
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("open-in-new-window"),
+                    None,
+                    wrap(NavMenuAction::OpenInNewWindow(entity)),
+                ));
+            }
+            if let Some(path) = location_opt.and_then(Location::path_opt) {
+                let selected_dir = usize::from(path.is_dir());
+                let action_items: Vec<_> = self
+                    .config
+                    .context_actions
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, action)| action.matches_selection(1, selected_dir))
+                    .map(|(i, action)| {
+                        cosmic::widget::menu::Item::Button(
+                            action.name.clone(),
+                            None,
+                            wrap(NavMenuAction::RunContextAction(entity, i)),
+                        )
+                    })
+                    .collect();
+
+                if !action_items.is_empty() {
+                    items.push(cosmic::widget::menu::Item::Divider);
+                    items.extend(action_items);
+                }
+            }
+            items.push(cosmic::widget::menu::Item::Divider);
+            if matches!(location_opt, Some(Location::Path(..))) {
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("show-details"),
+                    None,
+                    wrap(NavMenuAction::Preview(entity)),
+                ));
+            }
+            items.push(cosmic::widget::menu::Item::Divider);
+            if favorite_index_opt.is_some() {
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("change-sidebar-label"),
+                    None,
+                    wrap(NavMenuAction::ChangeSidebarLabel(entity)),
+                ));
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("remove-from-sidebar"),
+                    None,
+                    wrap(NavMenuAction::RemoveFromSidebar(entity)),
+                ));
+            }
+
+            if matches!(location_opt, Some(Location::Recents)) && tab::has_recents() {
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("clear-recents-history"),
+                    None,
+                    wrap(NavMenuAction::ClearRecents),
+                ));
+            }
+
+            if matches!(location_opt, Some(Location::Trash)) && !Trash::is_empty() {
+                items.push(cosmic::widget::menu::Item::Button(
+                    fl!("empty-trash"),
+                    None,
+                    wrap(NavMenuAction::EmptyTrash),
+                ));
+            }
+            items
+        });
+
+        items.collect()
+    }
+
     fn update_nav_model(&mut self) {
         let mut nav_model = segmented_button::ModelBuilder::default();
 
-        if self.config.show_recents {
-            nav_model = nav_model.insert(|b| {
-                b.text(fl!("recents"))
-                    .icon(icon::from_name("document-open-recent-symbolic"))
-                    .data(Location::Recents)
-            });
-        }
-
-        for (favorite_i, favorite) in self.config.favorites.iter().enumerate() {
-            if let Some(path) = favorite.path_opt() {
-                let name = favorite.display_name().unwrap_or_else(|| fl!("filesystem"));
-                nav_model = nav_model.insert(move |b| {
-                    b.text(name.clone())
-                        .icon(
-                            icon::icon(if path.is_dir() {
-                                tab::folder_icon_symbolic(&path, 16)
-                            } else {
-                                icon::from_name("text-x-generic-symbolic").size(16).handle()
-                            })
-                            .size(16),
-                        )
-                        .data(match favorite {
-                            Favorite::Network { uri, name, path } => {
-                                Location::Network(uri.clone(), name.clone(), Some(path.to_owned()))
-                            }
-                            _ => Location::Path(path.clone()),
-                        })
-                        .data(FavoriteIndex(favorite_i))
-                });
-            }
-        }
-
-        nav_model = nav_model.insert(|b| {
-            b.text(fl!("trash"))
-                .icon(icon::icon(Trash::icon_symbolic(16)))
-                .data(Location::Trash)
-                .divider_above()
-        });
-
-        if !MOUNTERS.is_empty() {
-            nav_model = nav_model.insert(|b| {
-                b.text(fl!("networks"))
-                    .icon(icon::icon(
-                        icon::from_name("network-workgroup-symbolic")
-                            .size(16)
-                            .handle(),
-                    ))
-                    .data(Location::Network(
-                        "network:///".to_string(),
-                        fl!("networks"),
-                        None,
-                    ))
-                    .divider_above()
-            });
-        }
-
-        // Collect all mounter items
-        let mut nav_items = Vec::new();
-        for (key, items) in &self.mounter_items {
-            nav_items.extend(items.iter().map(|item| (*key, item)));
-        }
-        // Sort by name lexically
-        nav_items.sort_by(|a, b| LANGUAGE_SORTER.compare(&a.1.name(), &b.1.name()));
-        // Add items to nav model
-        for (i, (key, item)) in nav_items.into_iter().enumerate() {
-            nav_model = nav_model.insert(|mut b| {
-                b = b.text(item.name()).data(MounterData(key, item.clone()));
-                let uri = item.uri();
-                if let Some(path) = item.path() {
-                    if item.is_remote() {
-                        b = b.data(Location::Network(uri, item.name(), Some(path)));
-                    } else {
-                        b = b.data(Location::Path(path));
+        // Vinous Files: the sections in the configured order. A divider goes
+        // above a section when something from another group precedes it
+        // (upstream: none between Recents and the favourites).
+        let mut last_group: Option<u8> = None;
+        for section in self.config.sidebar.sections.clone() {
+            let group = crate::layout_view::section_group(section);
+            let mut inserted = 0usize;
+            let divider = last_group.is_some_and(|g| g != group);
+            match section {
+                SidebarSection::Recents => {
+                    if self.config.show_recents {
+                        inserted += 1;
+                        nav_model = nav_model.insert(|b| {
+                            b.text(fl!("recents"))
+                                .icon(icon::from_name("document-open-recent-symbolic"))
+                                .data(Location::Recents)
+                        });
                     }
-                } else if !uri.is_empty() {
-                    b = b.data(Location::Network(uri, item.name(), None));
                 }
-                if let Some(icon) = item.icon(true) {
-                    b = b.icon(icon::icon(icon).size(16));
+                SidebarSection::Favorites => {
+                    for (favorite_i, favorite) in self.config.favorites.iter().enumerate() {
+                        if let Some(path) = favorite.path_opt() {
+                            let name = favorite.display_name().unwrap_or_else(|| fl!("filesystem"));
+                            inserted += 1;
+                            nav_model = nav_model.insert(move |b| {
+                                b.text(name.clone())
+                                    .icon(
+                                        icon::icon(if path.is_dir() {
+                                            tab::folder_icon_symbolic(&path, 16)
+                                        } else {
+                                            icon::from_name("text-x-generic-symbolic").size(16).handle()
+                                        })
+                                        .size(16),
+                                    )
+                                    .data(match favorite {
+                                        Favorite::Network { uri, name, path } => {
+                                            Location::Network(uri.clone(), name.clone(), Some(path.to_owned()))
+                                        }
+                                        _ => Location::Path(path.clone()),
+                                    })
+                                    .data(FavoriteIndex(favorite_i))
+                            });
+                        }
+                    }
                 }
-                if item.is_mounted() {
-                    b = b.closable();
+                SidebarSection::Trash => {
+                    inserted += 1;
+                    nav_model = nav_model.insert(|b| {
+                        b.text(fl!("trash"))
+                            .icon(icon::icon(Trash::icon_symbolic(16)))
+                            .data(Location::Trash)
+                            .apply(|b| if divider { b.divider_above() } else { b })
+                    });
                 }
-                if i == 0 {
-                    b = b.divider_above();
+                SidebarSection::Network => {
+                    if !MOUNTERS.is_empty() {
+                        inserted += 1;
+                        nav_model = nav_model.insert(|b| {
+                            b.text(fl!("networks"))
+                                .icon(icon::icon(
+                                    icon::from_name("network-workgroup-symbolic")
+                                        .size(16)
+                                        .handle(),
+                                ))
+                                .data(Location::Network(
+                                    "network:///".to_string(),
+                                    fl!("networks"),
+                                    None,
+                                ))
+                                .apply(|b| if divider { b.divider_above() } else { b })
+                        });
+                    }
                 }
-                b
-            });
+                SidebarSection::Drives => {
+                    // Collect all mounter items
+                    let mut nav_items = Vec::new();
+                    for (key, items) in &self.mounter_items {
+                        nav_items.extend(items.iter().map(|item| (*key, item)));
+                    }
+                    // Sort by name lexically
+                    nav_items.sort_by(|a, b| LANGUAGE_SORTER.compare(&a.1.name(), &b.1.name()));
+                    // Add items to nav model
+                    for (i, (key, item)) in nav_items.into_iter().enumerate() {
+                        inserted += 1;
+                        nav_model = nav_model.insert(|mut b| {
+                            b = b.text(item.name()).data(MounterData(key, item.clone()));
+                            let uri = item.uri();
+                            if let Some(path) = item.path() {
+                                if item.is_remote() {
+                                    b = b.data(Location::Network(uri, item.name(), Some(path)));
+                                } else {
+                                    b = b.data(Location::Path(path));
+                                }
+                            } else if !uri.is_empty() {
+                                b = b.data(Location::Network(uri, item.name(), None));
+                            }
+                            if let Some(icon) = item.icon(true) {
+                                b = b.icon(icon::icon(icon).size(16));
+                            }
+                            if item.is_mounted() {
+                                b = b.closable();
+                            }
+                            if i == 0 && divider {
+                                b = b.divider_above();
+                            }
+                            b
+                        });
+                    }
+                }
+                SidebarSection::Unknown => {}
+            }
+            if inserted > 0 {
+                last_group = Some(group);
+            }
         }
 
         self.nav_model = nav_model.build();
@@ -2347,6 +2609,9 @@ impl Application for App {
         match flags.mode {
             Mode::App => {
                 core.window.show_context = flags.config.show_details;
+                // Vinous Files: the sidebar starts shown or hidden; the
+                // header's sidebar button still toggles it.
+                core.nav_bar_set_toggled(flags.config.sidebar.shown);
             }
             Mode::Desktop => {
                 core.window.content_container = false;
@@ -2502,6 +2767,10 @@ impl Application for App {
         if !self.core.nav_bar_active() {
             return None;
         }
+        // Vinous Files: a sidebar on the right is drawn by view().
+        if self.config.sidebar.side == Side::Right {
+            return None;
+        }
 
         let nav_model = self.nav_model()?;
 
@@ -2541,103 +2810,9 @@ impl Application for App {
     }
 
     fn nav_context_menu(&self) -> Option<Vec<widget::menu::Tree<cosmic::Action<Self::Message>>>> {
-        let items = self.nav_model.iter().map(|entity| {
-            let favorite_index_opt = self.nav_model.data::<FavoriteIndex>(entity);
-            let location_opt = self.nav_model.data::<Location>(entity);
-
-            let mut items: Vec<widget::menu::Item<NavMenuAction, String>> = Vec::with_capacity(7);
-
-            if location_opt
-                .and_then(Location::path_opt)
-                .is_some_and(|x| x.is_file())
-            {
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("open"),
-                    None,
-                    NavMenuAction::Open(entity),
-                ));
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("menu-open-with"),
-                    None,
-                    NavMenuAction::OpenWith(entity),
-                ));
-            } else {
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("open-in-new-tab"),
-                    None,
-                    NavMenuAction::OpenInNewTab(entity),
-                ));
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("open-in-new-window"),
-                    None,
-                    NavMenuAction::OpenInNewWindow(entity),
-                ));
-            }
-            if let Some(path) = location_opt.and_then(Location::path_opt) {
-                let selected_dir = usize::from(path.is_dir());
-                let action_items: Vec<_> = self
-                    .config
-                    .context_actions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, action)| action.matches_selection(1, selected_dir))
-                    .map(|(i, action)| {
-                        cosmic::widget::menu::Item::Button(
-                            action.name.clone(),
-                            None,
-                            NavMenuAction::RunContextAction(entity, i),
-                        )
-                    })
-                    .collect();
-
-                if !action_items.is_empty() {
-                    items.push(cosmic::widget::menu::Item::Divider);
-                    items.extend(action_items);
-                }
-            }
-            items.push(cosmic::widget::menu::Item::Divider);
-            if matches!(location_opt, Some(Location::Path(..))) {
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("show-details"),
-                    None,
-                    NavMenuAction::Preview(entity),
-                ));
-            }
-            items.push(cosmic::widget::menu::Item::Divider);
-            if favorite_index_opt.is_some() {
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("change-sidebar-label"),
-                    None,
-                    NavMenuAction::ChangeSidebarLabel(entity),
-                ));
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("remove-from-sidebar"),
-                    None,
-                    NavMenuAction::RemoveFromSidebar(entity),
-                ));
-            }
-
-            if matches!(location_opt, Some(Location::Recents)) && tab::has_recents() {
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("clear-recents-history"),
-                    None,
-                    NavMenuAction::ClearRecents,
-                ));
-            }
-
-            if matches!(location_opt, Some(Location::Trash)) && !Trash::is_empty() {
-                items.push(cosmic::widget::menu::Item::Button(
-                    fl!("empty-trash"),
-                    None,
-                    NavMenuAction::EmptyTrash,
-                ));
-            }
-            items
-        });
-
         Some(cosmic::widget::menu::nav_context(
             &HashMap::new(),
-            items.collect(),
+            self.nav_context_items(|a| a),
         ))
     }
 
@@ -2921,9 +3096,16 @@ impl Application for App {
                     );
                 }
             }
-            Message::Config(config) => {
+            Message::Config(mut config) => {
+                // Vinous Files: a live (hand) edit is checked like at start.
+                for warning in config.validate() {
+                    log::warn!("config: {warning:?} (the default is used)");
+                }
                 if config != self.config {
                     log::info!("update config");
+                    if config.sidebar.shown != self.config.sidebar.shown {
+                        self.core.nav_bar_set_toggled(config.sidebar.shown);
+                    }
                     // Show details and military time are preserved for existing instances
                     let show_details = self.config.show_details;
                     let military_time = self.config.tab.military_time;
@@ -5003,6 +5185,9 @@ impl Application for App {
                         .map(|()| cosmic::action::none());
                 }
             }
+            Message::NavSelect(entity) => {
+                return self.on_nav_select(entity);
+            }
             Message::NavBarContext(entity) => {
                 self.nav_bar_context_id = entity;
 
@@ -6420,49 +6605,15 @@ impl Application for App {
     }
 
     fn header_start(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![menu::menu_bar(
-            &self.core,
-            self.tab_model.active_data::<Tab>(),
-            &self.config,
-            &self.modifiers,
-            &self.key_binds,
-            self.clipboard_has_content(),
-        )]
+        // Vinous Files: the configured toolbar (default: the menu).
+        let (start, _) = crate::layout_view::header_items(&self.config.toolbar);
+        start.into_iter().filter_map(|item| self.header_item(item)).collect()
     }
 
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
-        let mut elements = Vec::with_capacity(2);
-
-        if let Some(term) = self.search_get() {
-            if self.core.is_condensed() {
-                elements.push(
-                    //TODO: selected state is not appearing different
-                    widget::button::icon(icon::from_name("system-search-symbolic"))
-                        .on_press(Message::SearchClear)
-                        .padding(8)
-                        .selected(true)
-                        .into(),
-                );
-            } else {
-                elements.push(
-                    widget::text_input::search_input("", term)
-                        .width(Length::Fixed(240.0))
-                        .id(self.search_id.clone())
-                        .on_clear(Message::SearchClear)
-                        .on_input(Message::SearchInput)
-                        .into(),
-                );
-            }
-        } else {
-            elements.push(
-                widget::button::icon(icon::from_name("system-search-symbolic"))
-                    .on_press(Message::SearchActivate)
-                    .padding(8)
-                    .into(),
-            );
-        }
-
-        elements
+        // Vinous Files: the configured toolbar (default: search).
+        let (_, end) = crate::layout_view::header_items(&self.config.toolbar);
+        end.into_iter().filter_map(|item| self.header_item(item)).collect()
     }
 
     /// Creates a view after each update.
@@ -6529,7 +6680,27 @@ impl Application for App {
         // The toaster is added on top of an empty element to ensure that it does not override context menus
         tab_column = tab_column.push(widget::toaster(&self.toasts, widget::space::horizontal()));
 
-        let content: Element<_> = tab_column.into();
+        let mut content: Element<_> = tab_column.into();
+
+        // Vinous Files: the sidebar on the right (libcosmic only draws one on
+        // the left). libcosmic pads the left edge only when no sidebar is
+        // there, so the content gets that padding here.
+        if matches!(self.mode, Mode::App)
+            && crate::layout_view::nav_placement(&self.config.sidebar, self.core.nav_bar_active())
+                == Some(Side::Right)
+        {
+            let border = if self.core.window.is_maximized { 8 } else { 7 };
+            content = widget::row::with_children([
+                widget::container(content)
+                    .padding([0, 0, 0, border])
+                    .width(Length::Fill)
+                    .into(),
+                widget::container(self.right_nav())
+                    .padding([0, 0, border, 8])
+                    .into(),
+            ])
+            .into();
+        }
 
         // Uncomment to debug layout:
         //content.explain(cosmic::iced::Color::WHITE)
