@@ -146,6 +146,8 @@ procfs = "0.18"
 xdgen = "0.1"
 
 [dev-dependencies]
+# Vinous Files: config round-trip tests (cosmic-config stores RON).
+ron = "0.12"
 # cap-std = "3"
 # cap-tempfile = "3"
 fastrand = "2"

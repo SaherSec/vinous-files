@@ -92,3 +92,109 @@ pub fn key_binds(mode: &tab::Mode) -> HashMap<KeyBind, Action> {
 
     key_binds
 }
+
+// Vinous Files: names for the actions a user can rebind, and key strings.
+
+macro_rules! actions {
+    ($($name:ident),* $(,)?) => {
+        /// Every action a shortcut can run, by the name the config uses.
+        pub const ACTIONS: &[(&str, Action)] = &[$((stringify!($name), Action::$name)),*];
+    };
+}
+
+// The actions without data (the ones with data, like a context action's
+// index, have no fixed meaning to bind a key to).
+actions!(
+    About, AddToSidebar, Compress, Copy, CopyPath, CopyTo, Cut,
+    CosmicSettingsDesktop, CosmicSettingsDisplays, CosmicSettingsWallpaper,
+    DesktopViewOptions, Delete, EditHistory, EditLocation, Eject, EmptyTrash,
+    ExtractHere, ExtractTo, Gallery, HistoryNext, HistoryPrevious, ItemDown,
+    ItemLeft, ItemPageDown, ItemPageUp, ItemRight, ItemUp, LocationUp, MoveTo,
+    NewFile, NewFolder, Open, OpenInNewTab, OpenInNewWindow, OpenItemLocation,
+    OpenTerminal, OpenWith, Paste, PermanentlyDelete, Preview, Reload,
+    RemoveFromRecents, Rename, RestoreFromTrash, SearchActivate, SelectFirst,
+    SelectLast, SelectAll, Settings, TabClose, TabNew, TabNext, TabPrev,
+    TabViewGrid, TabViewList, ToggleFoldersFirst, ToggleShowHidden,
+    WindowClose, WindowNew, ZoomDefault, ZoomIn, ZoomOut, Recents,
+);
+
+pub fn action_from_name(name: &str) -> Option<Action> {
+    ACTIONS.iter().find(|(n, _)| *n == name).map(|(_, a)| *a)
+}
+
+/// Named keys, as written in the config ("Ctrl+Shift+N", "Alt+Left", "F2").
+const NAMED_KEYS: &[(&str, Named)] = &[
+    ("Left", Named::ArrowLeft),
+    ("Right", Named::ArrowRight),
+    ("Up", Named::ArrowUp),
+    ("Down", Named::ArrowDown),
+    ("Enter", Named::Enter),
+    ("Return", Named::Enter),
+    ("Tab", Named::Tab),
+    ("Delete", Named::Delete),
+    ("Backspace", Named::Backspace),
+    ("Insert", Named::Insert),
+    ("Home", Named::Home),
+    ("End", Named::End),
+    ("PageUp", Named::PageUp),
+    ("PageDown", Named::PageDown),
+    ("Escape", Named::Escape),
+    ("F1", Named::F1),
+    ("F2", Named::F2),
+    ("F3", Named::F3),
+    ("F4", Named::F4),
+    ("F5", Named::F5),
+    ("F6", Named::F6),
+    ("F7", Named::F7),
+    ("F8", Named::F8),
+    ("F9", Named::F9),
+    ("F10", Named::F10),
+    ("F11", Named::F11),
+    ("F12", Named::F12),
+];
+
+/// Parses "Ctrl+Shift+N", "Alt+Left", "Ctrl+Space", "Ctrl++" (case doesn't
+/// matter for modifiers and named keys; a letter is stored lower case, as
+/// the built-in bindings are).
+pub fn parse_key_bind(text: &str) -> Option<KeyBind> {
+    let text = text.trim();
+    let (mods, key) = if let Some(rest) = text.strip_suffix("++") {
+        (rest, "+")
+    } else if text == "+" {
+        ("", "+")
+    } else {
+        match text.rsplit_once('+') {
+            Some((mods, key)) => (mods, key),
+            None => ("", text),
+        }
+    };
+    if key.is_empty() {
+        return None;
+    }
+    let mut modifiers = Vec::new();
+    if !mods.is_empty() {
+        for m in mods.split('+') {
+            let m = match m.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => Modifier::Ctrl,
+                "shift" => Modifier::Shift,
+                "alt" => Modifier::Alt,
+                "super" | "meta" => Modifier::Super,
+                _ => return None,
+            };
+            if modifiers.contains(&m) {
+                return None;
+            }
+            modifiers.push(m);
+        }
+    }
+    let key = if key.eq_ignore_ascii_case("space") {
+        Key::Character(" ".into())
+    } else if let Some((_, named)) = NAMED_KEYS.iter().find(|(n, _)| n.eq_ignore_ascii_case(key)) {
+        Key::Named(*named)
+    } else if key.chars().count() == 1 {
+        Key::Character(key.to_lowercase().into())
+    } else {
+        return None;
+    };
+    Some(KeyBind { modifiers, key })
+}

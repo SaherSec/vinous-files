@@ -16,6 +16,10 @@ use crate::tab::{HeadingOptions, Location, View};
 
 pub use crate::context_action::{ContextActionPreset, ContextActionSelection};
 
+// Vinous Files: columns, sidebar, toolbar, shortcuts, colours.
+mod layout;
+pub use layout::*;
+
 pub const CONFIG_VERSION: u64 = 1;
 
 // Default icon sizes
@@ -210,19 +214,28 @@ pub struct Config {
     pub show_recents: bool,
     pub tab: TabConfig,
     pub type_to_search: TypeToSearch,
+    // Vinous Files (defaults: COSMIC Files' own layout).
+    pub columns: Columns,
+    pub sidebar: Sidebar,
+    pub toolbar: Toolbar,
+    pub shortcuts: Shortcuts,
+    pub colours: ColourChoice,
 }
 
 impl Config {
     pub fn load() -> (Option<cosmic_config::Config>, Self) {
         match cosmic_config::Config::new(App::APP_ID, CONFIG_VERSION) {
             Ok(config_handler) => {
-                let config = match Self::get_entry(&config_handler) {
+                let mut config = match Self::get_entry(&config_handler) {
                     Ok(ok) => ok,
                     Err((errs, config)) => {
                         log::info!("errors loading config: {errs:?}");
                         config
                     }
                 };
+                for warning in config.validate() {
+                    log::warn!("config: {warning:?} (the default is used)");
+                }
                 (Some(config_handler), config)
             }
             Err(err) => {
@@ -274,6 +287,11 @@ impl Default for Config {
             show_recents: true,
             tab: TabConfig::default(),
             type_to_search: TypeToSearch::Recursive,
+            columns: Columns::default(),
+            sidebar: Sidebar::default(),
+            toolbar: Toolbar::default(),
+            shortcuts: Shortcuts::default(),
+            colours: ColourChoice::default(),
         }
     }
 }
