@@ -1,4 +1,4 @@
-cosmic-files = Ficheiros COSMIC
+cosmic-files = Vinous Files
 comment = Gerenciador de arquivos do COSMIC
 keywords = Pasta;Gestor;
 empty-folder = Pasta vazia

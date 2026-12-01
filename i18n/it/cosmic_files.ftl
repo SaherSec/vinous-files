@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Files
+cosmic-files = Vinous Files
 comment = File manager per il desktop COSMIC
 keywords = File;Archivi;Cartelle;Explorer;
 empty-folder = Cartella vuota

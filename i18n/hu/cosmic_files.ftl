@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Fájlok
+cosmic-files = Vinous Files
 comment = Fájlkezelő a COSMIC asztali környezethez
 keywords = mappa;fájl;kezelő;
 empty-folder = Üres mappa

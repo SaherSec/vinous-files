@@ -1,4 +1,4 @@
-cosmic-files = Comhaid COSMIC
+cosmic-files = Vinous Files
 empty-folder = Fillteán folamh
 empty-folder-hidden = Fillteán folamh (tá míreanna folaithe ann)
 no-results = Níor aimsíodh aon torthaí

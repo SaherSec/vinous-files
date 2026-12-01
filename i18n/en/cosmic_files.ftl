@@ -1,5 +1,5 @@
-cosmic-files = COSMIC Files
-comment = File manager for the COSMIC desktop
+cosmic-files = Vinous Files
+comment = File manager for Vinous OS
 keywords = Folder;Manager;
 empty-folder = Empty folder
 empty-folder-hidden = Empty folder (has hidden items)

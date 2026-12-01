@@ -48,7 +48,7 @@ removing-from-recents =
         [one] ставке
        *[other] ставки
     } из { recents }
-cosmic-files = Космик датотеке
+cosmic-files = Vinous Files
 type-to-search-enter-path = Уноси путању до директоријума или датотеке
 trash = Смеће
 emptying-trash = Пражњење { trash } ({ $progress })...

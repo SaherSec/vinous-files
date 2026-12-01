@@ -1,4 +1,4 @@
-cosmic-files = COSMIC 파일
+cosmic-files = Vinous Files
 empty-folder = 빈 폴더
 empty-folder-hidden = 빈 폴더 (숨겨진 항목 있음)
 filesystem = 파일 시스템

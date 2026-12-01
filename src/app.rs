@@ -870,7 +870,7 @@ impl App {
                             let _ = recently_used_xbel::update_recently_used(
                                 &path,
                                 Self::APP_ID.to_string(),
-                                "cosmic-files".to_string(),
+                                "vinous-files".to_string(),
                                 None,
                             );
                         }
@@ -953,7 +953,7 @@ impl App {
                                 let _ = recently_used_xbel::update_recently_used(
                                     &path.into(),
                                     Self::APP_ID.to_string(),
-                                    "cosmic-files".to_string(),
+                                    "vinous-files".to_string(),
                                     None,
                                 );
                             }
@@ -2331,7 +2331,7 @@ impl Application for App {
     type Message = Message;
 
     /// The unique application ID to supply to the window manager.
-    const APP_ID: &'static str = "com.system76.CosmicFiles";
+    const APP_ID: &'static str = "io.github.sahersec.VinousFiles";
 
     fn core(&self) -> &Core {
         &self.core
@@ -2386,16 +2386,17 @@ impl Application for App {
             .name(fl!("cosmic-files"))
             .icon(icon::from_name(Self::APP_ID))
             .version(env!("CARGO_PKG_VERSION"))
-            .author("System76")
+            .author("Vinous OS")
             .comments(fl!("comment"))
             .license("GPL-3.0-only")
             .license_url("https://spdx.org/licenses/GPL-3.0-only")
-            .developers([("System76", "info@system76.com")])
+            // A fork of COSMIC Files; upstream's authors are credited.
+            .developers([("System76 (COSMIC Files)", "info@system76.com")])
             .links([
-                (fl!("repository"), "https://github.com/pop-os/cosmic-files"),
+                (fl!("repository"), "https://github.com/SaherSec/vinous-files"),
                 (
                     fl!("support"),
-                    "https://github.com/pop-os/cosmic-files/issues",
+                    "https://github.com/SaherSec/vinous-files/issues",
                 ),
             ]);
 
@@ -3218,7 +3219,7 @@ impl Application for App {
                                                 let _ = recently_used_xbel::update_recently_used(
                                                     &path,
                                                     Self::APP_ID.to_string(),
-                                                    "cosmic-files".to_string(),
+                                                    "vinous-files".to_string(),
                                                     None,
                                                 );
                                             }
@@ -4588,12 +4589,12 @@ impl Application for App {
                         },
                         tab::Command::OpenTrash => {
                             //TODO: use handler for x-scheme-handler/trash and open trash:///
-                            let mut command = process::Command::new("cosmic-files");
+                            let mut command = process::Command::new("vinous-files");
                             command.arg("--trash");
                             match spawn_detached(&mut command) {
                                 Ok(()) => {}
                                 Err(err) => {
-                                    log::warn!("failed to run cosmic-files --trash: {err}");
+                                    log::warn!("failed to run vinous-files --trash: {err}");
                                 }
                             }
                         }

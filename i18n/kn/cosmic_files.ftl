@@ -1,4 +1,4 @@
-cosmic-files = ಕಾಸ್ಮಿಕ್ ಫೈಲ್ಸ್
+cosmic-files = Vinous Files
 empty-folder = ಖಾಲಿ ಫೋಲ್ಡರ್
 empty-folder-hidden = ಖಾಲಿ ಫೋಲ್ಡರ್ (ಗೋಚರವಾಗದ ಐಟಂಗಳನ್ನು ಹೊಂದಿದೆ)
 no-results = ಯಾವುದೇ ಫಲಿತಾಂಶಗಳು ಇಲ್ಲ

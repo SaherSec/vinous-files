@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sahersec.VinousFiles</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer_name>Vinous OS</developer_name>
+  <url type="homepage">https://github.com/SaherSec/vinous-files</url>
+  <url type="bugtracker">https://github.com/SaherSec/vinous-files/issues</url>
+  <name>Vinous Files</name>
+  <summary>File manager for Vinous OS</summary>
+  <description>
+    <p>File manager for Vinous OS, a fork of COSMIC Files by System76.</p>
+  </description>
+  <keywords>
+    <keyword>Folder</keyword>
+    <keyword>Manager</keyword>
+  </keywords>
+  <launchable type="desktop-id">io.github.sahersec.VinousFiles.desktop</launchable>
+  <icon type="stock">io.github.sahersec.VinousFiles</icon>
+  <provides>
+    <id>com.system76.CosmicApplication</id>
+    <mimetypes>
+      <mimetype>inode/directory</mimetype>
+    </mimetypes>
+    <binaries>
+      <binary>vinous-files</binary>
+    </binaries>
+  </provides>
+</component>

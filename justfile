@@ -1,5 +1,6 @@
 name := 'cosmic-files'
-export APPID := 'com.system76.CosmicFiles'
+bin-name := 'vinous-files'
+export APPID := 'io.github.sahersec.VinousFiles'
 
 rootdir := ''
 prefix := '/usr'
@@ -9,8 +10,8 @@ base-dir := absolute_path(clean(rootdir / prefix))
 export INSTALL_DIR := base-dir / 'share'
 
 cargo-target-dir := env('CARGO_TARGET_DIR', 'target')
-bin-src := cargo-target-dir / 'release' / name
-bin-dst := base-dir / 'bin' / name
+bin-src := cargo-target-dir / 'release' / bin-name
+bin-dst := base-dir / 'bin' / bin-name
 
 thumbnailer-bin-name := name + '-thumbnailer'
 thumbnailer-bin-src := cargo-target-dir / 'release' / thumbnailer-bin-name
@@ -102,9 +103,7 @@ install:
     install -Dm0644 {{desktop-src}} {{desktop-dst}}
     install -Dm0644 {{metainfo-src}} {{metainfo-dst}}
     install -Dm0644 {{thumbnailer-src}} {{thumbnailer-dst}}
-    for size in `ls {{icons-src}}`; do \
-        install -Dm0644 "{{icons-src}}/$size/apps/{{APPID}}.svg" "{{icons-dst}}/$size/apps/{{APPID}}.svg"; \
-    done
+    install -Dm0644 "{{icons-src}}/scalable/apps/{{APPID}}.svg" "{{icons-dst}}/scalable/apps/{{APPID}}.svg"
 
 # Installs applet files
 install-applet:

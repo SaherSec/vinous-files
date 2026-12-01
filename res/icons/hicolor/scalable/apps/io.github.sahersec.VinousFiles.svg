@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Vinous Files</title>
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a02f46"/>
+      <stop offset="1" stop-color="#7a2335"/>
+    </linearGradient>
+  </defs>
+  <path d="M10 26a8 8 0 0 1 8-8h30l10 10h52a8 8 0 0 1 8 8v66a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#3d4247"/>
+  <rect x="20" y="36" width="88" height="44" rx="3" fill="#c8ccd0"/>
+  <rect x="20" y="36" width="88" height="6" rx="3" fill="#8b9198"/>
+  <path d="M8 54a8 8 0 0 1 8-8h96a8 8 0 0 1 8 8l-3 48a8 8 0 0 1-8 7.5H19a8 8 0 0 1-8-7.5z" fill="url(#front)"/>
+  <path d="M14 47.5h100" stroke="#c8ccd0" stroke-opacity=".3" stroke-width="2" stroke-linecap="round"/>
+</svg>

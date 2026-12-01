@@ -1,4 +1,4 @@
-cosmic-files = ملفات COSMIC
+cosmic-files = Vinous Files
 comment = مدير ملفات لسطح مكتب COSMIC
 keywords = مجلد;ملف;مدير;
 empty-folder = مجلد فارغ

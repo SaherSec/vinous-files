@@ -1,4 +1,4 @@
-cosmic-files = Fitxers del COSMIC
+cosmic-files = Vinous Files
 empty-folder = Carpeta buida
 empty-folder-hidden = Carpeta buida (conté elements ocults)
 no-results = No s'ha trobat cap resultat

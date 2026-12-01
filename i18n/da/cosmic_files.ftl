@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Filhåndtering
+cosmic-files = Vinous Files
 empty-folder = Tom mappe
 empty-folder-hidden = Tom mappe (har skjulte emner)
 no-results = Fandt ingen resultater

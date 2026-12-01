@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Dateien
+cosmic-files = Vinous Files
 empty-folder = Leerer Ordner
 empty-folder-hidden = Leerer Ordner (hat versteckte Elemente)
 no-results = Keine Ergebnisse gefunden

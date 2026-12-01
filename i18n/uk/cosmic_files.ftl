@@ -1,4 +1,4 @@
-cosmic-files = Файли COSMIC
+cosmic-files = Vinous Files
 empty-folder = Порожня тека
 empty-folder-hidden = Порожня тека (містить приховані елементи)
 filesystem = Файлова система

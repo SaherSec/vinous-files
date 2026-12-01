@@ -24,7 +24,7 @@ removing-from-recents =
        *[other] hêman
     } ji { recents }
 password = Borînpeyv
-cosmic-files = Pelên COSMIC
+cosmic-files = Vinous Files
 emptying-trash = { trash } tê valakirin({ $progress })...
 new-window = Çarçoveya nû
 remove = Rake

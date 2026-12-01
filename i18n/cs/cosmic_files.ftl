@@ -1,4 +1,4 @@
-cosmic-files = Soubory COSMIC
+cosmic-files = Vinous Files
 comment = Správce souborů pro prostředí COSMIC
 keywords = Složka;Složky;Správce;Manažer;Prohlížeč;
 empty-folder = Složka je prázdná

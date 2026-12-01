@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Dosyalar
+cosmic-files = Vinous Files
 empty-folder = Boş klasör
 empty-folder-hidden = Boş klasör (gizli ögeler içerir)
 no-results = Sonuç bulunamadı

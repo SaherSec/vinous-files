@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Filer
+cosmic-files = Vinous Files
 comment = Filhanterare för skrivbordsmiljön COSMIC
 keywords = Folder;Katalog;Mapp;Manager;
 empty-folder = Mappen är tom

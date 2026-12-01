@@ -1,4 +1,4 @@
-cosmic-files = Pliki COSMIC
+cosmic-files = Vinous Files
 comment = Menedżer plików dla środowiska COSMIC
 keywords = Katalogi;Pliki;Menedżer;
 empty-folder = Pusty katalog

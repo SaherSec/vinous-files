@@ -1,5 +1,5 @@
 change-wallpaper = Beddel aɣrab n ugdil…
-cosmic-files = Ifuyla COSMIC
+cosmic-files = Vinous Files
 empty-folder = Akaram d ilem
 empty-folder-hidden = Akaram d ilem (yesɛa iferdisen yeffren)
 no-results = Ulac igmaḍ yettwafen

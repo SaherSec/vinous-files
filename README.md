@@ -1,3 +1,14 @@
+# Vinous Files
+
+The file manager of [Vinous OS](https://github.com/SaherSec/VinousOS): a fork of
+[COSMIC Files](https://github.com/pop-os/cosmic-files) by System76, started from
+its `epoch-1.11.0` tag. GPL-3.0-only, like upstream; upstream's copyright is kept.
+The program is `vinous-files`, its app ID `io.github.sahersec.VinousFiles`.
+
+Upstream's README follows.
+
+---
+
 # cosmic-files
 File manager for the COSMIC desktop environment
 

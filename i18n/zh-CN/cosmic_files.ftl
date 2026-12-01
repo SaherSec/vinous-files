@@ -1,4 +1,4 @@
-cosmic-files = COSMIC 文件管理器
+cosmic-files = Vinous Files
 empty-folder = 空文件夹
 empty-folder-hidden = 空文件夹（包含隐藏项目）
 no-results = 未找到结果

@@ -53,7 +53,7 @@ open-file = ਫ਼ਾਇਲ ਨੂੰ ਖੋਲ੍ਹੋ
 open-folder = ਫੋਲਡਰ ਨੂੰ ਖੋਲ੍ਹੋ
 open-in-new-tab = ਨਵੀਂ ਟੈਬ ਵਿੱਚ ਖੋਲ੍ਹੋ
 open-in-new-window = ਨਵੀਂ ਵਿੰਡੋ ਵਿੱਚ ਖੋਲ੍ਹੋ
-cosmic-files = COSMIC ਫ਼ਾਇਲਾਂ
+cosmic-files = Vinous Files
 operations-running-finished =
     { $running } { $running ->
         [one] ਕਾਰਵਾਈ

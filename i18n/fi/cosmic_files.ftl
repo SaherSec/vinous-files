@@ -1,4 +1,4 @@
-cosmic-files = COSMICin tiedostot
+cosmic-files = Vinous Files
 empty-folder = Tyhjä kansio
 empty-folder-hidden = Tyhjä kansio (sisältää piilotettuja kohteita)
 no-results = Ei tuloksia

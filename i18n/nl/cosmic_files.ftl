@@ -1,4 +1,4 @@
-cosmic-files = COSMIC Bestanden
+cosmic-files = Vinous Files
 empty-folder = Lege map
 empty-folder-hidden = Lege map (met verborgen items)
 no-results = Geen resultaten gevonden

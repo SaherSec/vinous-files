@@ -1,4 +1,4 @@
-cosmic-files = Fichiers COSMIC
+cosmic-files = Vinous Files
 empty-folder = Dossier vide
 empty-folder-hidden = Dossier vide (contient des éléments cachés)
 no-results = Aucun résultat trouvé
