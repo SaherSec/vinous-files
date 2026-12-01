@@ -4,21 +4,73 @@ use cosmic::widget::menu::key_bind::{KeyBind, Modifier};
 use std::collections::HashMap;
 
 use crate::app::Action;
+use crate::config::Shortcuts;
 use crate::tab;
 
-//TODO: load from config
-pub fn key_binds(mode: &tab::Mode) -> HashMap<KeyBind, Action> {
-    let mut key_binds = HashMap::new();
+/// The shortcuts: the user's (from the config) first, then COSMIC Files'
+/// defaults for every action the user didn't rebind. Where two actions
+/// share a key, the first one wins (see `conflicts`).
+pub fn key_binds(mode: &tab::Mode, cfg: &Shortcuts) -> HashMap<KeyBind, Action> {
+    let mut binds = HashMap::new();
+    for (key, action) in bind_list(mode, cfg) {
+        binds.entry(key).or_insert(action);
+    }
+    binds
+}
+
+/// Keys bound to more than one action, with the actions in order (the
+/// first is the one the key runs).
+pub fn conflicts(mode: &tab::Mode, cfg: &Shortcuts) -> Vec<(KeyBind, Vec<Action>)> {
+    let mut by_key: Vec<(KeyBind, Vec<Action>)> = Vec::new();
+    for (key, action) in bind_list(mode, cfg) {
+        match by_key.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, actions)) => {
+                if !actions.contains(&action) {
+                    actions.push(action);
+                }
+            }
+            None => by_key.push((key, vec![action])),
+        }
+    }
+    by_key.retain(|(_, actions)| actions.len() > 1);
+    by_key
+}
+
+/// Every (key, action) pair in priority order: the user's bindings, then
+/// the defaults of the actions they didn't rebind. A user binding applies
+/// in the app, and elsewhere (the desktop) only to actions bound there by
+/// default. Unknown actions and keys are skipped (`Config::validate` warns).
+fn bind_list(mode: &tab::Mode, cfg: &Shortcuts) -> Vec<(KeyBind, Action)> {
+    let defaults = default_binds(mode);
+    let mut rebound = Vec::new();
+    let mut list = Vec::new();
+    for (name, keys) in &cfg.0 {
+        let Some(action) = action_from_name(name) else {
+            continue;
+        };
+        if !matches!(mode, tab::Mode::App) && !defaults.iter().any(|(_, a)| *a == action) {
+            continue;
+        }
+        rebound.push(action);
+        list.extend(keys.iter().filter_map(|k| parse_key_bind(k)).map(|k| (k, action)));
+    }
+    list.extend(defaults.into_iter().filter(|(_, a)| !rebound.contains(a)));
+    list
+}
+
+/// COSMIC Files 1.11's shortcuts, in its order.
+pub fn default_binds(mode: &tab::Mode) -> Vec<(KeyBind, Action)> {
+    let mut key_binds = Vec::new();
 
     macro_rules! bind {
         ([$($modifier:ident),* $(,)?], $key:expr, $action:ident) => {{
-            key_binds.insert(
+            key_binds.push((
                 KeyBind {
                     modifiers: vec![$(Modifier::$modifier),*],
                     key: $key,
                 },
                 Action::$action,
-            );
+            ));
         }};
     }
 
@@ -197,4 +249,67 @@ pub fn parse_key_bind(text: &str) -> Option<KeyBind> {
         return None;
     };
     Some(KeyBind { modifiers, key })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kb(text: &str) -> KeyBind {
+        parse_key_bind(text).unwrap()
+    }
+
+    fn shortcuts(pairs: &[(&str, &[&str])]) -> Shortcuts {
+        Shortcuts(
+            pairs
+                .iter()
+                .map(|(a, keys)| (a.to_string(), keys.iter().map(|k| k.to_string()).collect()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn default_binds_equal_upstream() {
+        for mode in [tab::Mode::App, tab::Mode::Desktop] {
+            // Upstream built a HashMap from the same list.
+            let upstream: HashMap<KeyBind, Action> = default_binds(&mode).into_iter().collect();
+            assert_eq!(key_binds(&mode, &Shortcuts::default()), upstream);
+            assert!(conflicts(&mode, &Shortcuts::default()).is_empty());
+        }
+        let app = key_binds(&tab::Mode::App, &Shortcuts::default());
+        assert_eq!(app.len(), 52);
+        assert_eq!(app[&kb("Ctrl+N")], Action::WindowNew);
+        assert_eq!(app[&kb("Ctrl+Shift+N")], Action::NewFolder);
+        assert_eq!(app[&kb("F2")], Action::Rename);
+        assert_eq!(app[&kb("Alt+Left")], Action::HistoryPrevious);
+        assert_eq!(app[&kb("Ctrl+Space")], Action::Preview);
+        assert_eq!(app[&kb("Ctrl++")], Action::ZoomIn);
+    }
+
+    #[test]
+    fn rebound_action_uses_new_key() {
+        let cfg = shortcuts(&[("Rename", &["F6"]), ("TabNew", &[])]);
+        let binds = key_binds(&tab::Mode::App, &cfg);
+        assert_eq!(binds[&kb("F6")], Action::Rename);
+        // The old key is free, and an empty list unbinds the action.
+        assert!(!binds.contains_key(&kb("F2")));
+        assert!(!binds.values().any(|a| *a == Action::TabNew));
+        assert_eq!(binds.len(), 52 - 1);
+    }
+
+    #[test]
+    fn conflict_reported_and_first_wins() {
+        // Ctrl+N is New window by default; the user's binding comes first.
+        let cfg = shortcuts(&[("NewFolder", &["Ctrl+N"])]);
+        let binds = key_binds(&tab::Mode::App, &cfg);
+        assert_eq!(binds[&kb("Ctrl+N")], Action::NewFolder);
+        assert_eq!(
+            conflicts(&tab::Mode::App, &cfg),
+            vec![(kb("Ctrl+N"), vec![Action::NewFolder, Action::WindowNew])]
+        );
+        // Unknown actions and bad keys are ignored here (validate warns).
+        let cfg = shortcuts(&[("Teleport", &["Ctrl+T"]), ("Rename", &["Hyper+X"])]);
+        let binds = key_binds(&tab::Mode::App, &cfg);
+        assert_eq!(binds[&kb("Ctrl+T")], Action::TabNew);
+    }
 }

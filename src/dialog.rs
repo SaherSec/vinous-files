@@ -1037,7 +1037,8 @@ impl Application for App {
         tab.mode = tab::Mode::Dialog(flags.kind.clone());
         (tab.sort_name, tab.sort_direction) = flags.state.dialog_sort_name;
 
-        let key_binds = key_binds(&tab.mode);
+        // (Dialogs keep COSMIC Files' shortcuts.)
+        let key_binds = key_binds(&tab.mode, &crate::config::Shortcuts::default());
 
         let mut app = Self {
             core,

@@ -118,6 +118,22 @@ pub enum Mode {
     Desktop,
 }
 
+impl Mode {
+    const fn tab_mode(&self) -> tab::Mode {
+        match self {
+            Self::App => tab::Mode::App,
+            Self::Desktop => tab::Mode::Desktop,
+        }
+    }
+}
+
+/// Vinous Files: a key bound to two actions runs the first; say so.
+fn log_shortcut_conflicts(mode: &tab::Mode, shortcuts: &crate::config::Shortcuts) {
+    for (key, actions) in crate::key_bind::conflicts(mode, shortcuts) {
+        log::warn!("shortcut {key:?} is bound to {actions:?}; {:?} runs", actions[0]);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Flags {
     pub config_handler: Option<cosmic_config::Config>,
@@ -1702,6 +1718,9 @@ impl App {
 
     fn update_config(&mut self) -> Task<Message> {
         self.update_nav_model();
+        // Vinous Files: shortcuts apply live too.
+        self.key_binds = key_binds(&self.mode.tab_mode(), &self.config.shortcuts);
+        log_shortcut_conflicts(&self.mode.tab_mode(), &self.config.shortcuts);
         // Tabs are collected first to placate the borrowck
         let tabs: Box<[_]> = self.tab_model.iter().collect();
         // Update main conf and each tab with the new config
@@ -2626,10 +2645,8 @@ impl Application for App {
 
         let app_themes = vec![fl!("match-desktop"), fl!("dark"), fl!("light")];
 
-        let key_binds = key_binds(&match flags.mode {
-            Mode::App => tab::Mode::App,
-            Mode::Desktop => tab::Mode::Desktop,
-        });
+        let key_binds = key_binds(&flags.mode.tab_mode(), &flags.config.shortcuts);
+        log_shortcut_conflicts(&flags.mode.tab_mode(), &flags.config.shortcuts);
 
         // Create a dedicated thread for the compio runtime to handle operations on.
         // Supports io_uring on Linux, IOPC on Windows, and polling everywhere else.
