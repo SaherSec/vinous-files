@@ -814,6 +814,16 @@ pub struct App {
     vinous_ui: VinousUi,
 }
 
+/// Vinous Files: pastes the clipboard's files if it has any, else `cached`.
+fn paste_files_or(to: PathBuf, cached: Message) -> Task<Message> {
+    clipboard::read_data::<ClipboardPaste>().map(move |contents_opt| match contents_opt {
+        Some(contents) if !contents.paths.is_empty() => {
+            cosmic::action::app(Message::PasteContents(to.clone(), contents))
+        }
+        _ => cosmic::action::app(cached.clone()),
+    })
+}
+
 impl App {
     /// Returns true if the clipboard cache contains pasteable content
     fn clipboard_has_content(&self) -> bool {
@@ -4060,17 +4070,23 @@ impl Application for App {
                             return self
                                 .update(Message::PasteContents(to.clone(), contents.clone()));
                         }
+                        // Vinous Files: files first. The cache can be older than
+                        // the clipboard: a new window checks it before it has
+                        // received the selection, sees no files and caches the
+                        // copied paths as text. Paste reads the files now and
+                        // uses the cached image, video or text only without them
+                        // (the cache stays for popups, where a read can fail).
                         ClipboardCache::Image(contents) => {
-                            return self
-                                .update(Message::PasteImageContents(to.clone(), contents.clone()));
+                            let cached = Message::PasteImageContents(to.clone(), contents.clone());
+                            return paste_files_or(to, cached);
                         }
                         ClipboardCache::Video(contents) => {
-                            return self
-                                .update(Message::PasteVideoContents(to.clone(), contents.clone()));
+                            let cached = Message::PasteVideoContents(to.clone(), contents.clone());
+                            return paste_files_or(to, cached);
                         }
                         ClipboardCache::Text(contents) => {
-                            return self
-                                .update(Message::PasteTextContents(to.clone(), contents.clone()));
+                            let cached = Message::PasteTextContents(to.clone(), contents.clone());
+                            return paste_files_or(to, cached);
                         }
                         ClipboardCache::Empty => {
                             // Cache is empty, try reading from clipboard directly
