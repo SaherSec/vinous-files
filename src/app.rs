@@ -446,11 +446,13 @@ pub enum Message {
     PasteVideo(PathBuf),
     PasteVideoContents(PathBuf, ClipboardPasteVideo),
     CheckClipboard,
-    CheckClipboardImage,
-    CheckClipboardVideo,
-    CheckClipboardText,
-    RetryCheckClipboard(ClipboardCache),
-    ClipboardCached(ClipboardCache),
+    // Vinous Files: each check carries its number; only the newest is
+    // cached (see `clipboard_check`).
+    CheckClipboardImage(u64),
+    CheckClipboardVideo(u64),
+    CheckClipboardText(u64),
+    RetryCheckClipboard(u64, ClipboardCache),
+    ClipboardCached(u64, ClipboardCache),
     PendingCancel(u64),
     PendingCancelAll,
     PendingComplete(u64, OperationSelection),
@@ -812,6 +814,12 @@ pub struct App {
     file_dialog_opt: Option<Dialog<Message>>,
     clipboard_cache: ClipboardCache,
     vinous_ui: VinousUi,
+    /// Vinous Files: the newest clipboard check. A new window starts one at
+    /// init and another when it gets the focus; the first can still be
+    /// trying image, video, then text after the second found the files, and
+    /// its late result must not replace theirs (Ctrl+V then pasted the
+    /// paths as "Pasted Text.txt").
+    clipboard_check: u64,
 }
 
 impl App {
@@ -2685,6 +2693,7 @@ impl Application for App {
             file_dialog_opt: None,
             clipboard_cache: ClipboardCache::Empty,
             vinous_ui: VinousUi::default(),
+            clipboard_check: 0,
             #[cfg(all(feature = "wayland", feature = "desktop-applet"))]
             layer_sizes: FxHashMap::default(),
         };
@@ -3087,6 +3096,8 @@ impl Application for App {
                 {
                     tab.refresh_cut(&[]);
                 }
+                // Vinous Files: a check still running is now stale.
+                self.clipboard_check = self.clipboard_check.wrapping_add(1);
                 let paths = self.selected_paths(entity_opt);
                 self.clipboard_cache = ClipboardCache::Files(ClipboardPaste {
                     paths: paths.map(|p| p.to_path_buf()).collect(),
@@ -3133,6 +3144,8 @@ impl Application for App {
             }
             Message::Cut(entity_opt) => {
                 self.set_cut(entity_opt);
+                // Vinous Files: a check still running is now stale.
+                self.clipboard_check = self.clipboard_check.wrapping_add(1);
                 let paths = self.selected_paths(entity_opt);
                 self.clipboard_cache = ClipboardCache::Files(ClipboardPaste {
                     paths: paths.map(|p| p.to_path_buf()).collect(),
@@ -4202,70 +4215,82 @@ impl Application for App {
             }
             Message::CheckClipboard => {
                 // Check if clipboard has any paste-able content and cache it
-                return clipboard::read_data::<ClipboardPaste>().map(|contents_opt| {
+                self.clipboard_check = self.clipboard_check.wrapping_add(1);
+                let check = self.clipboard_check;
+                return clipboard::read_data::<ClipboardPaste>().map(move |contents_opt| {
                     match contents_opt {
                         Some(contents) if contents.paths.is_empty() => cosmic::action::app(
-                            Message::RetryCheckClipboard(ClipboardCache::Files(contents)),
+                            Message::RetryCheckClipboard(check, ClipboardCache::Files(contents)),
                         ),
                         Some(contents) => cosmic::action::app(Message::ClipboardCached(
+                            check,
                             ClipboardCache::Files(contents),
                         )),
-                        _ => cosmic::action::app(Message::CheckClipboardImage),
+                        _ => cosmic::action::app(Message::CheckClipboardImage(check)),
                     }
                 });
             }
-            Message::CheckClipboardImage => {
-                return clipboard::read_data::<ClipboardPasteImage>().map(|contents_opt| {
+            Message::CheckClipboardImage(check) => {
+                return clipboard::read_data::<ClipboardPasteImage>().map(move |contents_opt| {
                     match contents_opt {
                         Some(contents) => cosmic::action::app(Message::ClipboardCached(
+                            check,
                             ClipboardCache::Image(contents),
                         )),
-                        None => cosmic::action::app(Message::CheckClipboardVideo),
+                        None => cosmic::action::app(Message::CheckClipboardVideo(check)),
                     }
                 });
             }
-            Message::CheckClipboardVideo => {
-                return clipboard::read_data::<ClipboardPasteVideo>().map(|contents_opt| {
+            Message::CheckClipboardVideo(check) => {
+                return clipboard::read_data::<ClipboardPasteVideo>().map(move |contents_opt| {
                     match contents_opt {
                         Some(contents) => cosmic::action::app(Message::ClipboardCached(
+                            check,
                             ClipboardCache::Video(contents),
                         )),
-                        None => cosmic::action::app(Message::CheckClipboardText),
+                        None => cosmic::action::app(Message::CheckClipboardText(check)),
                     }
                 });
             }
-            Message::CheckClipboardText => {
-                return clipboard::read_data::<ClipboardPasteText>().map(|contents_opt| {
-                    cosmic::action::app(Message::ClipboardCached(match contents_opt {
-                        Some(contents) => ClipboardCache::Text(contents),
-                        None => ClipboardCache::Empty,
-                    }))
+            Message::CheckClipboardText(check) => {
+                return clipboard::read_data::<ClipboardPasteText>().map(move |contents_opt| {
+                    cosmic::action::app(Message::ClipboardCached(
+                        check,
+                        match contents_opt {
+                            Some(contents) => ClipboardCache::Text(contents),
+                            None => ClipboardCache::Empty,
+                        },
+                    ))
                 });
             }
-            Message::RetryCheckClipboard(cache) => {
+            Message::RetryCheckClipboard(check, cache) => {
                 let mut cmds = Vec::new();
-                cmds.push(self.update(Message::ClipboardCached(cache)));
+                cmds.push(self.update(Message::ClipboardCached(check, cache)));
 
                 cmds.push(
                     iced::Task::future(tokio::time::sleep(Duration::from_millis(300)))
                         .discard()
                         .chain(
-                            clipboard::read_data::<ClipboardPaste>().map(|contents_opt| {
+                            clipboard::read_data::<ClipboardPaste>().map(move |contents_opt| {
                                 match contents_opt {
                                     Some(contents) if !contents.paths.is_empty() => {
                                         cosmic::action::app(Message::ClipboardCached(
+                                            check,
                                             ClipboardCache::Files(contents),
                                         ))
                                     }
-                                    _ => cosmic::action::app(Message::CheckClipboardImage),
+                                    _ => cosmic::action::app(Message::CheckClipboardImage(check)),
                                 }
                             }),
                         ),
                 );
                 return Task::batch(cmds);
             }
-            Message::ClipboardCached(cache) => {
-                self.clipboard_cache = cache;
+            Message::ClipboardCached(check, cache) => {
+                // A check that a newer one has replaced is dropped.
+                if check == self.clipboard_check {
+                    self.clipboard_cache = cache;
+                }
             }
             Message::PendingCancel(id) => {
                 if let Some((_, controller)) = self.pending_operations.get(&id) {
