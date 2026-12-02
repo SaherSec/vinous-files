@@ -287,6 +287,77 @@ pub fn folder_icon(path: &PathBuf, icon_size: u16) -> widget::icon::Handle {
         .handle()
 }
 
+/// Vinous Files: an item's icon at the grid, list and condensed-list sizes.
+/// Every listed file has one, so items of the same type (or the same special
+/// folder) at the same sizes share a single copy instead of each holding
+/// three handles (192 bytes per item; 100 000 items in a big folder).
+#[derive(Clone, Debug)]
+pub struct ItemIcons(Arc<[widget::icon::Handle; 3]>);
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum IconKey {
+    Folder(&'static str),
+    Mime(Mime),
+}
+
+static ITEM_ICONS: LazyLock<std::sync::Mutex<FxHashMap<(IconKey, [u16; 3]), ItemIcons>>> =
+    LazyLock::new(Default::default);
+
+impl ItemIcons {
+    pub fn new(
+        grid: widget::icon::Handle,
+        list: widget::icon::Handle,
+        list_condensed: widget::icon::Handle,
+    ) -> Self {
+        Self(Arc::new([grid, list, list_condensed]))
+    }
+
+    /// The same icon at every size (a mount's or a thumbnail).
+    pub fn one(handle: widget::icon::Handle) -> Self {
+        Self::new(handle.clone(), handle.clone(), handle)
+    }
+
+    fn cached(key: IconKey, sizes: IconSizes, make: impl Fn(u16) -> widget::icon::Handle) -> Self {
+        let px = [sizes.grid(), sizes.list(), sizes.list_condensed()];
+        ITEM_ICONS
+            .lock()
+            .unwrap()
+            .entry((key, px))
+            .or_insert_with(|| Self::new(make(px[0]), make(px[1]), make(px[2])))
+            .clone()
+    }
+
+    /// A folder's icons (special folders have their own).
+    pub fn folder(path: &PathBuf, sizes: IconSizes) -> Self {
+        let name = SPECIAL_DIRS.get(path).map_or("folder", |x| *x);
+        Self::cached(IconKey::Folder(name), sizes, |size| folder_icon(path, size))
+    }
+
+    /// A file type's icons.
+    pub fn mime(mime: Mime, sizes: IconSizes) -> Self {
+        Self::cached(IconKey::Mime(mime.clone()), sizes, |size| {
+            mime_icon(mime.clone(), size)
+        })
+    }
+
+    pub fn grid(&self) -> &widget::icon::Handle {
+        &self.0[0]
+    }
+
+    pub fn list(&self) -> &widget::icon::Handle {
+        &self.0[1]
+    }
+
+    pub fn list_condensed(&self) -> &widget::icon::Handle {
+        &self.0[2]
+    }
+
+    #[cfg(test)]
+    fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 pub fn folder_icon_symbolic(path: &PathBuf, icon_size: u16) -> widget::icon::Handle {
     widget::icon::from_name(format!(
         "{}-symbolic",
@@ -690,13 +761,11 @@ pub fn item_from_gvfs_info(path: PathBuf, file_info: gio::FileInfo, sizes: IconS
 
     let size_opt = (!is_dir).then_some(file_info.size() as u64);
 
-    let (mime, icon_handle_grid, icon_handle_list, icon_handle_list_condensed) = if is_dir {
+    let (mime, icons) = if is_dir {
         (
             //TODO: make this a static
             "inode/directory".parse().unwrap(),
-            folder_icon(&path, sizes.grid()),
-            folder_icon(&path, sizes.list()),
-            folder_icon(&path, sizes.list_condensed()),
+            ItemIcons::folder(&path, sizes),
         )
     } else {
         // ALWAYS assume we're remote for mime guessing here, since gvfs reading can be expensive
@@ -713,16 +782,16 @@ pub fn item_from_gvfs_info(path: PathBuf, file_info: gio::FileInfo, sizes: IconS
         if let Some(icon_name) = icon_name_opt {
             (
                 mime,
-                desktop_icon_handle(&icon_name, sizes.grid()),
-                desktop_icon_handle(&icon_name, sizes.list()),
-                desktop_icon_handle(&icon_name, sizes.list_condensed()),
+                ItemIcons::new(
+                    desktop_icon_handle(&icon_name, sizes.grid()),
+                    desktop_icon_handle(&icon_name, sizes.list()),
+                    desktop_icon_handle(&icon_name, sizes.list_condensed()),
+                ),
             )
         } else {
             (
                 mime.clone(),
-                mime_icon(mime.clone(), sizes.grid()),
-                mime_icon(mime.clone(), sizes.list()),
-                mime_icon(mime, sizes.list_condensed()),
+                ItemIcons::mime(mime, sizes),
             )
         }
     };
@@ -761,9 +830,7 @@ pub fn item_from_gvfs_info(path: PathBuf, file_info: gio::FileInfo, sizes: IconS
             .flatten(),
         location_opt: Some(Location::Path(path)),
         mime,
-        icon_handle_grid,
-        icon_handle_list,
-        icon_handle_list_condensed,
+        icons,
         thumbnail_opt: if remote {
             Some(ItemThumbnail::NotImage)
         } else {
@@ -817,14 +884,12 @@ pub fn item_from_entry(
         }
     };
 
-    let (mime, icon_handle_grid, icon_handle_list, icon_handle_list_condensed) =
+    let (mime, icons) =
         if metadata.is_dir() {
             (
                 //TODO: make this a static
                 "inode/directory".parse().unwrap(),
-                folder_icon(&path, sizes.grid()),
-                folder_icon(&path, sizes.list()),
-                folder_icon(&path, sizes.list_condensed()),
+                ItemIcons::folder(&path, sizes),
             )
         } else {
             let mime = mime_for_path(&path, Some(&metadata), remote);
@@ -838,16 +903,16 @@ pub fn item_from_entry(
             if let Some(icon_name) = icon_name_opt {
                 (
                     mime,
+                    ItemIcons::new(
                     desktop_icon_handle(&icon_name, sizes.grid()),
                     desktop_icon_handle(&icon_name, sizes.list()),
                     desktop_icon_handle(&icon_name, sizes.list_condensed()),
+                ),
                 )
             } else {
                 (
                     mime.clone(),
-                    mime_icon(mime.clone(), sizes.grid()),
-                    mime_icon(mime.clone(), sizes.list()),
-                    mime_icon(mime, sizes.list_condensed()),
+                    ItemIcons::mime(mime, sizes),
                 )
             }
         };
@@ -881,9 +946,7 @@ pub fn item_from_entry(
         location_opt: Some(Location::Path(path)),
         image_dimensions: None,
         mime,
-        icon_handle_grid,
-        icon_handle_list,
-        icon_handle_list_condensed,
+        icons,
         thumbnail_opt: remote.then_some(ItemThumbnail::NotImage),
         button_id: widget::Id::unique(),
         pos_opt: Cell::new(None),
@@ -908,23 +971,19 @@ pub fn item_from_trash_entry(
 
     let location = crate::trash::trash_item_path(&entry).map(Location::Path);
 
-    let (mime, icon_handle_grid, icon_handle_list, icon_handle_list_condensed) = match metadata.size
+    let (mime, icons) = match metadata.size
     {
         trash::TrashItemSize::Entries(_) => (
             //TODO: make this a static
             "inode/directory".parse().unwrap(),
-            folder_icon(&original_path, sizes.grid()),
-            folder_icon(&original_path, sizes.list()),
-            folder_icon(&original_path, sizes.list_condensed()),
+            ItemIcons::folder(&original_path, sizes),
         ),
         trash::TrashItemSize::Bytes(_) => {
             // This passes remote = true so it does not read from the original path
             let mime = mime_for_path(&original_path, None, true);
             (
                 mime.clone(),
-                mime_icon(mime.clone(), sizes.grid()),
-                mime_icon(mime.clone(), sizes.list()),
-                mime_icon(mime, sizes.list_condensed()),
+                ItemIcons::mime(mime, sizes),
             )
         }
     };
@@ -940,9 +999,7 @@ pub fn item_from_trash_entry(
             .then(|| image::image_dimensions(&original_path).ok())
             .flatten(),
         mime,
-        icon_handle_grid,
-        icon_handle_list,
-        icon_handle_list_condensed,
+        icons,
         thumbnail_opt: Some(ItemThumbnail::NotImage),
         button_id: widget::Id::unique(),
         pos_opt: Cell::new(None),
@@ -1370,9 +1427,7 @@ pub fn scan_desktop(
 
                 //TODO: use icon size for mounter item icon
                 if let Some(icon) = mounter_item.icon(false) {
-                    item.icon_handle_grid.clone_from(&icon);
-                    item.icon_handle_list.clone_from(&icon);
-                    item.icon_handle_list_condensed = icon;
+                    item.icons = ItemIcons::one(icon);
                 }
 
                 Some(item)
@@ -1388,12 +1443,14 @@ pub fn scan_desktop(
             entries: Trash::entries() as u64,
         };
 
-        let (mime, icon_handle_grid, icon_handle_list, icon_handle_list_condensed) = {
+        let (mime, icons) = {
             (
                 "inode/directory".parse().unwrap(),
-                Trash::icon(sizes.grid()),
-                Trash::icon(sizes.list()),
-                Trash::icon(sizes.list_condensed()),
+                ItemIcons::new(
+                    Trash::icon(sizes.grid()),
+                    Trash::icon(sizes.list()),
+                    Trash::icon(sizes.list_condensed()),
+                ),
             )
         };
 
@@ -1406,9 +1463,7 @@ pub fn scan_desktop(
             location_opt: Some(Location::Trash),
             image_dimensions: None,
             mime,
-            icon_handle_grid,
-            icon_handle_list,
-            icon_handle_list_condensed,
+            icons,
             thumbnail_opt: Some(ItemThumbnail::NotImage),
             button_id: widget::Id::unique(),
             pos_opt: Cell::new(None),
@@ -2331,9 +2386,8 @@ pub struct Item {
     pub location_opt: Option<Location>,
     pub mime: Mime,
     pub image_dimensions: Option<(u32, u32)>,
-    pub icon_handle_grid: widget::icon::Handle,
-    pub icon_handle_list: widget::icon::Handle,
-    pub icon_handle_list_condensed: widget::icon::Handle,
+    // Vinous Files: shared between items (see ItemIcons).
+    pub icons: ItemIcons,
     pub thumbnail_opt: Option<ItemThumbnail>,
     pub button_id: widget::Id,
     pub pos_opt: Cell<Option<(usize, usize)>>,
@@ -2398,7 +2452,7 @@ impl Item {
     fn preview(&self) -> Element<'_, Message> {
         let spacing = cosmic::theme::spacing();
         // This loads the image only if thumbnailing worked
-        let icon = widget::icon::icon(self.icon_handle_grid.clone())
+        let icon = widget::icon::icon(self.icons.grid().clone())
             .content_fit(ContentFit::Contain)
             .size(IconSizes::default().grid())
             .into();
@@ -4705,9 +4759,7 @@ impl Tab {
                                 ItemThumbnail::Text(_text) => None,
                             };
                             if let Some(handle) = handle_opt {
-                                item.icon_handle_grid.clone_from(&handle);
-                                item.icon_handle_list.clone_from(&handle);
-                                item.icon_handle_list_condensed = handle;
+                                item.icons = ItemIcons::one(handle);
                             }
                             item.thumbnail_opt = Some(thumbnail);
                             break;
@@ -5794,7 +5846,7 @@ impl Tab {
                     //TODO: one focus group per grid item (needs custom widget)
                     let buttons: Vec<Element<Message>> = vec![
                         widget::button::custom(
-                            widget::icon::icon(item.icon_handle_grid.clone())
+                            widget::icon::icon(item.icons.grid().clone())
                                 .content_fit(ContentFit::Contain)
                                 .size(icon_sizes.grid()),
                         )
@@ -5955,7 +6007,7 @@ impl Tab {
                     if *row == r && *col == c {
                         let buttons = vec![
                             widget::button::custom(
-                                widget::icon::icon(item.icon_handle_grid.clone())
+                                widget::icon::icon(item.icons.grid().clone())
                                     .content_fit(ContentFit::Contain)
                                     .size(icon_sizes.grid()),
                             )
@@ -6209,7 +6261,7 @@ impl Tab {
 
                     let row = if condensed {
                         widget::row::with_children([
-                            widget::icon::icon(item.icon_handle_list_condensed.clone())
+                            widget::icon::icon(item.icons.list_condensed().clone())
                                 .content_fit(ContentFit::Contain)
                                 .size(icon_size)
                                 .into(),
@@ -6227,7 +6279,7 @@ impl Tab {
                     } else if is_search {
                         column_row(
                             &list_columns,
-                            widget::icon::icon(item.icon_handle_list_condensed.clone())
+                            widget::icon::icon(item.icons.list_condensed().clone())
                                 .content_fit(ContentFit::Contain)
                                 .size(icon_size)
                                 .into(),
@@ -6256,7 +6308,7 @@ impl Tab {
                     } else {
                         column_row(
                             &list_columns,
-                            widget::icon::icon(item.icon_handle_list.clone())
+                            widget::icon::icon(item.icons.list().clone())
                                 .content_fit(ContentFit::Contain)
                                 .size(icon_size)
                                 .into(),
@@ -6314,7 +6366,7 @@ impl Tab {
                             )
                         } else if condensed {
                             widget::row::with_children([
-                                widget::icon::icon(item.icon_handle_list_condensed.clone())
+                                widget::icon::icon(item.icons.list_condensed().clone())
                                     .content_fit(ContentFit::Contain)
                                     .size(icon_size)
                                     .into(),
@@ -6332,7 +6384,7 @@ impl Tab {
                         } else if is_search {
                             column_row(
                                 &list_columns,
-                                widget::icon::icon(item.icon_handle_list_condensed.clone())
+                                widget::icon::icon(item.icons.list_condensed().clone())
                                     .content_fit(ContentFit::Contain)
                                     .size(icon_size)
                                     .into(),
@@ -6361,7 +6413,7 @@ impl Tab {
                         } else {
                             column_row(
                                 &list_columns,
-                                widget::icon::icon(item.icon_handle_list.clone())
+                                widget::icon::icon(item.icons.list().clone())
                                     .content_fit(ContentFit::Contain)
                                     .size(icon_size)
                                     .into(),
@@ -8067,4 +8119,35 @@ fn column_row<'a>(
         }
     }
     row
+}
+
+#[cfg(test)]
+mod vinous_item_size {
+    /// Vinous Files: an item is held for every listed file (100 000 in a big
+    /// folder), so its size is RAM. COSMIC Files 1.11's is 824 bytes.
+    #[test]
+    fn item_is_small() {
+        let size = std::mem::size_of::<super::Item>();
+        assert!(size <= 640, "Item is {size} bytes");
+    }
+
+    #[test]
+    fn same_type_shares_icons() {
+        use super::ItemIcons;
+        use crate::config::IconSizes;
+        let sizes = IconSizes::default();
+        let text: mime_guess::Mime = "text/plain".parse().unwrap();
+        let a = ItemIcons::mime(text.clone(), sizes);
+        let b = ItemIcons::mime(text, sizes);
+        assert!(a.shares(&b));
+        // Another type, or other sizes, has its own.
+        let c = ItemIcons::mime("image/png".parse().unwrap(), sizes);
+        assert!(!a.shares(&c));
+        let mut zoomed = sizes;
+        zoomed.list = 150.try_into().unwrap();
+        let d = ItemIcons::mime("text/plain".parse().unwrap(), zoomed);
+        assert!(!a.shares(&d));
+        let dir = std::path::PathBuf::from("/srv/some-folder");
+        assert!(ItemIcons::folder(&dir, sizes).shares(&ItemIcons::folder(&dir, sizes)));
+    }
 }

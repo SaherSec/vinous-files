@@ -194,7 +194,7 @@ fn network_scan(uri: &str, sizes: IconSizes) -> Result<Vec<tab::Item>, String> {
             }
         };
 
-        let (mime, icon_handle_grid, icon_handle_list, icon_handle_list_condensed) = {
+        let (mime, icons) = {
             let file_icon = |size| {
                 info.icon()
                     .as_ref()
@@ -213,9 +213,11 @@ fn network_scan(uri: &str, sizes: IconSizes) -> Result<Vec<tab::Item>, String> {
             (
                 //TODO: get mime from content_type?
                 "inode/directory".parse().unwrap(),
-                file_icon(sizes.grid()),
-                file_icon(sizes.list()),
-                file_icon(sizes.list_condensed()),
+                tab::ItemIcons::new(
+                    file_icon(sizes.grid()),
+                    file_icon(sizes.list()),
+                    file_icon(sizes.list_condensed()),
+                ),
             )
         };
 
@@ -233,9 +235,7 @@ fn network_scan(uri: &str, sizes: IconSizes) -> Result<Vec<tab::Item>, String> {
             location_opt: Some(location),
             image_dimensions: None,
             mime,
-            icon_handle_grid,
-            icon_handle_list,
-            icon_handle_list_condensed,
+            icons,
             thumbnail_opt: Some(ItemThumbnail::NotImage),
             button_id: widget::Id::unique(),
             pos_opt: Cell::new(None),
