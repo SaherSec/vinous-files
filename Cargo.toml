@@ -13,6 +13,8 @@ name = "vinous-files"
 path = "src/main.rs"
 
 [dependencies]
+# Vinous Files: colour theme files (cosmic-config stores RON too).
+ron = "0.12"
 anyhow = "1"
 jiff = "0.2"
 jiff-icu = "0.2"
@@ -146,8 +148,6 @@ procfs = "0.18"
 xdgen = "0.1"
 
 [dev-dependencies]
-# Vinous Files: config round-trip tests (cosmic-config stores RON).
-ron = "0.12"
 # cap-std = "3"
 # cap-tempfile = "3"
 fastrand = "2"

@@ -1724,7 +1724,10 @@ impl App {
         // Tabs are collected first to placate the borrowck
         let tabs: Box<[_]> = self.tab_model.iter().collect();
         // Update main conf and each tab with the new config
-        let commands = std::iter::once(cosmic::command::set_theme(self.config.app_theme.theme()))
+        // Vinous Files: the colour theme (Vinous Grey by default).
+        let commands = std::iter::once(cosmic::command::set_theme(
+            crate::colours::theme_for_config(&self.config),
+        ))
             .chain(tabs.into_iter().flat_map(|entity| {
                 [
                     self.update(Message::TabMessage(

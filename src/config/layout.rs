@@ -225,20 +225,25 @@ impl Shortcuts {
     }
 }
 
-/// The app's colours: the desktop's theme (Vinous Grey on Vinous OS), or a
-/// colour theme saved in the app, by name.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+/// The app's colours: a colour theme by name (Vinous Grey, built in, by
+/// default, whatever the desktop's theme), or the desktop's own theme.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ColourChoice {
-    #[default]
     FollowDesktop,
     Theme(String),
+}
+
+impl Default for ColourChoice {
+    fn default() -> Self {
+        Self::Theme(crate::colours::VINOUS_GREY.to_string())
+    }
 }
 
 impl ColourChoice {
     fn validate(&mut self, warnings: &mut Vec<ConfigWarning>) {
         if matches!(self, Self::Theme(name) if name.trim().is_empty()) {
             warnings.push(ConfigWarning::Unknown("colours"));
-            *self = Self::FollowDesktop;
+            *self = Self::default();
         }
     }
 }

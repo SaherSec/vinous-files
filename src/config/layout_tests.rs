@@ -29,9 +29,12 @@ fn defaults_match_upstream_layout() {
         c.toolbar.items,
         vec![ToolbarItem::Menu, ToolbarItem::Spacer, ToolbarItem::Search]
     );
-    // No shortcut changed; colours follow the desktop (Vinous Grey).
+    // No shortcut changed; the colours are Vinous Grey (Task 10).
     assert!(c.shortcuts.0.is_empty());
-    assert_eq!(c.colours, ColourChoice::FollowDesktop);
+    assert_eq!(
+        c.colours,
+        ColourChoice::Theme(crate::colours::VINOUS_GREY.to_string())
+    );
     let mut c2 = c.clone();
     assert!(c2.validate().is_empty());
     assert_eq!(c2, c);
