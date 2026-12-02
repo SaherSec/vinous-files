@@ -361,9 +361,16 @@ impl MenuAction for NavMenuActionLocal {
     }
 }
 
+// Vinous Files: the settings page.
+mod settings_ui;
+use cosmic::iced::Color;
+use settings_ui::{VinousMsg, VinousUi};
+
 /// Messages that are used specifically by our [`App`].
 #[derive(Clone, Debug)]
 pub enum Message {
+    /// Vinous Files: the settings page.
+    Vinous(VinousMsg),
     AddToSidebar(Option<Entity>),
     AppTheme(AppTheme),
     CloseToast(widget::ToastId),
@@ -804,6 +811,7 @@ pub struct App {
     auto_scroll_speed: Option<i16>,
     file_dialog_opt: Option<Dialog<Message>>,
     clipboard_cache: ClipboardCache,
+    vinous_ui: VinousUi,
 }
 
 impl App {
@@ -2470,73 +2478,9 @@ impl App {
     }
 
     fn settings(&self) -> Element<'_, Message> {
-        let tab_config = self.config.tab;
-
-        // TODO: Should dialog be updated here too?
-        settings::view_column(vec![
-            settings::section()
-                .title(fl!("appearance"))
-                .add({
-                    let app_theme_selected = match self.config.app_theme {
-                        AppTheme::Dark => 1,
-                        AppTheme::Light => 2,
-                        AppTheme::System => 0,
-                    };
-                    settings::item::builder(fl!("theme")).control(widget::dropdown(
-                        &self.app_themes,
-                        Some(app_theme_selected),
-                        move |index| {
-                            Message::AppTheme(match index {
-                                1 => AppTheme::Dark,
-                                2 => AppTheme::Light,
-                                _ => AppTheme::System,
-                            })
-                        },
-                    ))
-                })
-                .into(),
-            settings::section()
-                .title(fl!("type-to-search"))
-                .add(
-                    settings::item::builder(fl!("type-to-search-recursive")).radio(
-                        TypeToSearch::Recursive,
-                        Some(self.config.type_to_search),
-                        Message::SetTypeToSearch,
-                    ),
-                )
-                .add(
-                    settings::item::builder(fl!("type-to-search-enter-path")).radio(
-                        TypeToSearch::EnterPath,
-                        Some(self.config.type_to_search),
-                        Message::SetTypeToSearch,
-                    ),
-                )
-                .add(settings::item::builder(fl!("type-to-search-select")).radio(
-                    TypeToSearch::SelectByPrefix,
-                    Some(self.config.type_to_search),
-                    Message::SetTypeToSearch,
-                ))
-                .into(),
-            settings::section()
-                .title(fl!("other"))
-                .add({
-                    settings::item::builder(fl!("single-click")).toggler(
-                        tab_config.single_click,
-                        move |single_click| {
-                            Message::TabConfig(TabConfig {
-                                single_click,
-                                ..tab_config
-                            })
-                        },
-                    )
-                })
-                .add({
-                    settings::item::builder(fl!("show-recents"))
-                        .toggler(self.config.show_recents, Message::SetShowRecents)
-                })
-                .into(),
-        ])
-        .into()
+        // Vinous Files: every section of the settings page (upstream's
+        // appearance, type-to-search and other options are in it).
+        settings::view_column(self.vinous_settings()).into()
     }
 
     // Update favorites based on renaming or moving dirs.
@@ -2740,10 +2684,12 @@ impl Application for App {
             auto_scroll_speed: None,
             file_dialog_opt: None,
             clipboard_cache: ClipboardCache::Empty,
+            vinous_ui: VinousUi::default(),
             #[cfg(all(feature = "wayland", feature = "desktop-applet"))]
             layer_sizes: FxHashMap::default(),
         };
 
+        app.vinous_refresh_themes();
         let mut commands = vec![app.update_config(), app.update(Message::CheckClipboard)];
 
         for location in flags.locations {
@@ -3543,6 +3489,7 @@ impl Application for App {
                 }
                 self.file_dialog_opt = None;
             }
+            Message::Vinous(msg) => return self.update_vinous(msg),
             Message::FileDialogMessage(dialog_message) => {
                 if let Some(dialog) = &mut self.file_dialog_opt {
                     return dialog.update(dialog_message);

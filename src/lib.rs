@@ -30,6 +30,7 @@ mod mime_app;
 pub mod mime_icon;
 mod mounter;
 mod mouse_area;
+pub mod settings_page;
 pub mod operation;
 mod spawn_detached;
 pub mod tab;

@@ -251,9 +251,65 @@ pub fn parse_key_bind(text: &str) -> Option<KeyBind> {
     Some(KeyBind { modifiers, key })
 }
 
+/// Writes a key the way `parse_key_bind` reads it ("Ctrl+Shift+N", "Left").
+pub fn format_key_bind(bind: &KeyBind) -> String {
+    let mut out = String::new();
+    for m in &bind.modifiers {
+        out.push_str(match m {
+            Modifier::Ctrl => "Ctrl+",
+            Modifier::Shift => "Shift+",
+            Modifier::Alt => "Alt+",
+            Modifier::Super => "Super+",
+        });
+    }
+    match &bind.key {
+        Key::Character(c) if c.as_str() == " " => out.push_str("Space"),
+        Key::Character(c) => out.push_str(&c.to_uppercase()),
+        Key::Named(named) => match NAMED_KEYS.iter().find(|(_, n)| n == named) {
+            Some((name, _)) => out.push_str(name),
+            None => out.push_str(&format!("{named:?}")),
+        },
+        other => out.push_str(&format!("{other:?}")),
+    }
+    out
+}
+
+/// The keys an action runs from in this mode, in order: the user's, or its
+/// defaults when not rebound.
+pub fn keys_for(mode: &tab::Mode, cfg: &Shortcuts, action: Action) -> Vec<KeyBind> {
+    bind_list(mode, cfg)
+        .into_iter()
+        .filter(|(_, a)| *a == action)
+        .map(|(k, _)| k)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_text_round_trips() {
+        for mode in [tab::Mode::App, tab::Mode::Desktop] {
+            for (bind, action) in default_binds(&mode) {
+                let text = format_key_bind(&bind);
+                assert_eq!(parse_key_bind(&text), Some(bind.clone()), "{action:?}: {text}");
+            }
+        }
+        assert_eq!(format_key_bind(&kb("ctrl+shift+n")), "Ctrl+Shift+N");
+        assert_eq!(format_key_bind(&kb("Ctrl++")), "Ctrl++");
+        assert_eq!(format_key_bind(&kb("ctrl+space")), "Ctrl+Space");
+        assert_eq!(format_key_bind(&kb("alt+LEFT")), "Alt+Left");
+        let cfg = shortcuts(&[("Rename", &["F6", "Ctrl+R"])]);
+        assert_eq!(
+            keys_for(&tab::Mode::App, &cfg, Action::Rename),
+            vec![kb("F6"), kb("Ctrl+R")]
+        );
+        assert_eq!(
+            keys_for(&tab::Mode::App, &Shortcuts::default(), Action::Rename),
+            vec![kb("F2")]
+        );
+    }
 
     fn kb(text: &str) -> KeyBind {
         parse_key_bind(text).unwrap()
