@@ -3071,17 +3071,6 @@ impl Tab {
                 item.selected = true;
             }
         }
-        // Vinous Files: a big listing leaves freed memory behind in the
-        // worker threads' malloc arenas (each entry's temporary paths and
-        // metadata); hand it back to the system. glibc only; small folders
-        // skip it.
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        if items.len() >= 1000 {
-            // SAFETY: malloc_trim only releases free memory of the allocator.
-            unsafe {
-                libc::malloc_trim(0);
-            }
-        }
         self.items_opt = Some(items);
         if let Some(i) = highlighted
             .zip(self.items_opt.as_mut())
