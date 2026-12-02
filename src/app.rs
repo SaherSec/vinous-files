@@ -6876,7 +6876,9 @@ impl Application for App {
                         .iter()
                         .filter(|e| cosmic_config::Error::is_err(e))
                         .collect();
-                    if real.is_empty() {
+                    // No keys: the first read at start, which Config::load
+                    // has already reported.
+                    if real.is_empty() || update.keys.is_empty() {
                         log::info!("errors loading config {:?}: {:?}", update.keys, update.errors);
                     } else {
                         log::warn!(
