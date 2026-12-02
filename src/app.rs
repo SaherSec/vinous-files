@@ -6869,11 +6869,21 @@ impl Application for App {
             }),
             Config::subscription().map(|update| {
                 if !update.errors.is_empty() {
-                    log::info!(
-                        "errors loading config {:?}: {:?}",
-                        update.keys,
-                        update.errors
-                    );
+                    // Vinous Files: a hand edit that can't be read is
+                    // reported; the setting keeps its value.
+                    let real: Vec<_> = update
+                        .errors
+                        .iter()
+                        .filter(|e| cosmic_config::Error::is_err(e))
+                        .collect();
+                    if real.is_empty() {
+                        log::info!("errors loading config {:?}: {:?}", update.keys, update.errors);
+                    } else {
+                        log::warn!(
+                            "config: errors loading {:?}: {real:?} (the previous value is kept)",
+                            update.keys
+                        );
+                    }
                 }
                 Message::Config(update.config)
             }),

@@ -148,3 +148,16 @@ fn key_strings_parse() {
     assert!(parse_key_bind("Hyper+x").is_none());
     assert!(parse_key_bind("").is_none());
 }
+
+#[test]
+fn shortcuts_hand_edit_is_a_plain_map() {
+    // What a person writes into `v1/shortcuts` (and what the files VM test
+    // writes): a plain map, no newtype parentheses.
+    let text = r#"{"WindowNew": ["F6"], "TabNew": []}"#;
+    let s: Shortcuts = ron::de::from_str(text).unwrap();
+    assert_eq!(s.0["WindowNew"], vec!["F6".to_string()]);
+    assert!(s.0["TabNew"].is_empty());
+    // And it is stored that way.
+    let back = ron::ser::to_string(&s).unwrap();
+    assert!(back.starts_with('{'), "{back}");
+}

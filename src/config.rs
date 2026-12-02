@@ -229,7 +229,17 @@ impl Config {
                 let mut config = match Self::get_entry(&config_handler) {
                     Ok(ok) => ok,
                     Err((errs, config)) => {
-                        log::info!("errors loading config: {errs:?}");
+                        // Vinous Files: a value that can't be read is
+                        // reported (the default is used); a key never set
+                        // isn't an error.
+                        let (real, unset): (Vec<_>, Vec<_>) =
+                            errs.into_iter().partition(cosmic_config::Error::is_err);
+                        if !real.is_empty() {
+                            log::warn!("config: errors loading: {real:?} (the default is used)");
+                        }
+                        if !unset.is_empty() {
+                            log::info!("config: {} keys not set (defaults)", unset.len());
+                        }
                         config
                     }
                 };

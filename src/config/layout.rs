@@ -200,6 +200,7 @@ impl Toolbar {
 /// default keys; an empty list unbinds it. Stored as text so a hand edit
 /// stays readable and one bad entry is dropped alone.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
 pub struct Shortcuts(pub BTreeMap<String, Vec<String>>);
 
 impl Shortcuts {
