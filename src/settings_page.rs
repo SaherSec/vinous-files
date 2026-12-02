@@ -52,11 +52,14 @@ struct ImportDoc {
 }
 
 /// Everything, as one document: `(version: 1, config: (…), themes: […])`.
-/// Vinous Grey is built in and never exported.
+/// Vinous Grey is built in and never exported; custom context actions
+/// (commands) aren't either, since an import never applies them.
 pub fn export(cfg: &Config, themes: &[ColourTheme]) -> String {
+    let mut cfg = cfg.clone();
+    cfg.context_actions.clear();
     let doc = ExportDoc {
         version: SETTINGS_FILE_VERSION,
-        config: cfg,
+        config: &cfg,
         themes: themes.iter().filter(|t| !t.is_built_in()).collect(),
     };
     ron::ser::to_string_pretty(&doc, ron::ser::PrettyConfig::default())
@@ -140,6 +143,16 @@ pub fn import(text: &str) -> Result<Imported, ImportError> {
         themes: doc.themes,
         warnings,
     })
+}
+
+/// The config an import leaves in place: the imported one, except what only
+/// this user's own config may hold. Custom context actions are commands the
+/// app runs, so a settings file never adds or changes them: the user's own
+/// stay. The 24-hour clock follows the desktop, per instance.
+pub fn apply_import(current: &Config, mut imported: Config) -> Config {
+    imported.context_actions.clone_from(&current.context_actions);
+    imported.tab.military_time = current.tab.military_time;
+    imported
 }
 
 /// The settings page's sections, each with its own reset.

@@ -444,9 +444,9 @@ impl App {
                             Err(err) => Err(fl!("import-failed", error = err)),
                             Ok(()) => {
                                 self.vinous_refresh_themes();
-                                let mut config = imported.config;
-                                // Kept per instance, as on a live edit.
-                                config.tab.military_time = self.config.tab.military_time;
+                                // The user's own commands stay (see apply_import).
+                                let config =
+                                    settings_page::apply_import(&self.config, imported.config);
                                 let task = self.vinous_save_config(config);
                                 Ok((fl!("settings-imported", path = shown.clone()), task))
                             }
