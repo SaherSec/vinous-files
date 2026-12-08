@@ -1206,6 +1206,13 @@ impl Operation {
                             .map_err(|e| OperationError::from_err(e, &controller))?;
                     }
 
+                    // Vinous Files: a desktop entry made executable runs
+                    // its Exec= line, as opening it would; it is not a program.
+                    #[cfg(feature = "desktop")]
+                    if crate::mime_icon::mime_for_path(&path, None, false) == "application/x-desktop" {
+                        crate::app::App::launch_desktop_entries(&[&path]);
+                        return Ok(());
+                    }
                     let mut command = std::process::Command::new(path);
                     spawn_detached(&mut command)
                         .map_err(|e| OperationError::from_err(e, &controller))?;

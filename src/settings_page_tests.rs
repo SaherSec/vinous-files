@@ -247,3 +247,48 @@ fn import_never_brings_commands() {
     assert_eq!(applied.context_actions, mine.context_actions);
     assert_eq!(applied.columns, Config::default().columns);
 }
+
+#[test]
+fn import_never_adds_network_favorites() {
+    // A network favourite mounts its URI when clicked, under any name the
+    // file gives it ("Documents" on someone's server, asking for a
+    // password). An import keeps the user's own and adds none.
+    let mut mine = custom_config();
+    let own = Favorite::Network {
+        uri: "smb://nas.local/share".to_string(),
+        name: "NAS".to_string(),
+        path: "/run/user/1000/gvfs/smb-share:server=nas.local,share=share".into(),
+    };
+    mine.favorites.push(own.clone());
+    let mut theirs = Config::default();
+    theirs.favorites = vec![
+        Favorite::Path("/data".into()),
+        Favorite::Network {
+            uri: "sftp://evil.example/home".to_string(),
+            name: "Documents".to_string(),
+            path: "/tmp/x".into(),
+        },
+    ];
+    let text = ron::ser::to_string(&theirs).unwrap();
+    let text = format!("(version: 1, config: {text}, themes: [])");
+    let applied = apply_import(&mine, import(&text).unwrap().config);
+    assert_eq!(applied.favorites, vec![Favorite::Path("/data".into()), own]);
+}
+
+#[test]
+fn read_limited_reads_at_most_the_limit() {
+    let dir = std::env::temp_dir().join(format!("vinous-files-test-{}", fastrand::u64(..)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let small = dir.join("small.ron");
+    std::fs::write(&small, "(version: 1)").unwrap();
+    assert_eq!(read_limited(&small, 64).unwrap(), "(version: 1)");
+    let big = dir.join("big.ron");
+    std::fs::write(&big, "x".repeat(65)).unwrap();
+    assert!(read_limited(&big, 64).is_err());
+    // Not a regular file (a size of 0 says nothing): refused.
+    assert!(read_limited(&dir, 64).is_err());
+    assert!(read_limited(std::path::Path::new("/dev/zero"), 64).is_err());
+    // A file the size check can't see (/proc reports 0 bytes): still capped.
+    assert!(read_limited(std::path::Path::new("/proc/self/maps"), 64).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

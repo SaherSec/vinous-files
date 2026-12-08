@@ -872,8 +872,18 @@ impl App {
             if mime == "application/x-desktop" {
                 #[cfg(feature = "desktop")]
                 {
-                    // Try opening desktop application
-                    Self::launch_desktop_entries(&paths);
+                    // Vinous Files: only an entry its owner may execute runs
+                    // straight away; for any other the app asks first.
+                    let (trusted, asked): (Vec<_>, Vec<_>) = paths
+                        .into_iter()
+                        .partition(|path| crate::launch_policy::desktop_entry_trusted(path));
+                    Self::launch_desktop_entries(&trusted);
+                    for path in asked {
+                        tasks.push(self.push_dialog(
+                            DialogPage::SetExecutableAndLaunch { path },
+                            Some(SET_EXECUTABLE_AND_LAUNCH_CONFIRM_BUTTON_ID.clone()),
+                        ));
+                    }
                     continue;
                 }
             } else if mime == "application/x-executable" || mime == "application/vnd.appimage" {
@@ -937,7 +947,7 @@ impl App {
     }
 
     #[cfg(feature = "desktop")]
-    fn launch_desktop_entries(paths: &[impl AsRef<Path>]) {
+    pub(crate) fn launch_desktop_entries(paths: &[impl AsRef<Path>]) {
         use cosmic::desktop::fde::DesktopEntry;
         let locales = cosmic::desktop::fde::get_languages_from_env();
 

@@ -158,14 +158,6 @@ fn reset_item<'a>(section: Section) -> Element<'a, Message> {
     .into()
 }
 
-fn read_limited(path: &Path, max: u64) -> Result<String, String> {
-    let meta = fs::metadata(path).map_err(|err| err.to_string())?;
-    if !meta.is_file() || meta.len() > max {
-        return Err(format!("{} is not a settings file", path.display()));
-    }
-    fs::read_to_string(path).map_err(|err| err.to_string())
-}
-
 impl App {
     fn vinous_toast(&mut self, text: String) -> Task<Message> {
         self.toasts
@@ -424,7 +416,7 @@ impl App {
                 .map(|()| (fl!("theme-exported", path = shown.clone()), Task::none()))
                 .map_err(|err| fl!("export-failed", error = err.to_string())),
             Purpose::ImportSettings => {
-                let read = read_limited(path, MAX_IMPORT_BYTES as u64).and_then(|text| {
+                let read = settings_page::read_limited(path, MAX_IMPORT_BYTES as u64).and_then(|text| {
                     settings_page::import(&text).map_err(|err| err.to_string())
                 });
                 match read {
@@ -455,7 +447,7 @@ impl App {
                 }
             }
             Purpose::ImportTheme => {
-                let read = read_limited(path, MAX_THEME_BYTES)
+                let read = settings_page::read_limited(path, MAX_THEME_BYTES)
                     .and_then(|text| ColourTheme::from_ron(&text).map_err(|e| e.to_string()))
                     .and_then(|theme| {
                         if theme.is_built_in() {

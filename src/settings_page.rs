@@ -107,6 +107,27 @@ pub struct Imported {
     pub warnings: Vec<ConfigWarning>,
 }
 
+/// A settings file's text, if it is a regular file of at most `max` bytes.
+/// Never more than `max` bytes are read, even if the file grows after the
+/// size check or reports no size (as /proc files do).
+pub fn read_limited(path: &std::path::Path, max: u64) -> Result<String, String> {
+    use std::io::Read;
+    let not_settings = || format!("{} is not a settings file", path.display());
+    let file = std::fs::File::open(path).map_err(|err| err.to_string())?;
+    let meta = file.metadata().map_err(|err| err.to_string())?;
+    if !meta.is_file() || meta.len() > max {
+        return Err(not_settings());
+    }
+    let mut text = String::new();
+    file.take(max + 1)
+        .read_to_string(&mut text)
+        .map_err(|err| err.to_string())?;
+    if text.len() as u64 > max {
+        return Err(not_settings());
+    }
+    Ok(text)
+}
+
 /// Reads a settings file. Nothing is applied here: the caller saves the
 /// themes and the config only after this returned `Ok`.
 pub fn import(text: &str) -> Result<Imported, ImportError> {
@@ -148,9 +169,22 @@ pub fn import(text: &str) -> Result<Imported, ImportError> {
 /// The config an import leaves in place: the imported one, except what only
 /// this user's own config may hold. Custom context actions are commands the
 /// app runs, so a settings file never adds or changes them: the user's own
-/// stay. The 24-hour clock follows the desktop, per instance.
+/// stay. Network favourites mount a URI when clicked, under any name the
+/// file gives them, so the same goes for them. The 24-hour clock follows
+/// the desktop, per instance.
 pub fn apply_import(current: &Config, mut imported: Config) -> Config {
+    use crate::config::Favorite;
     imported.context_actions.clone_from(&current.context_actions);
+    imported
+        .favorites
+        .retain(|f| !matches!(f, Favorite::Network { .. }));
+    imported.favorites.extend(
+        current
+            .favorites
+            .iter()
+            .filter(|f| matches!(f, Favorite::Network { .. }))
+            .cloned(),
+    );
     imported.tab.military_time = current.tab.military_time;
     imported
 }

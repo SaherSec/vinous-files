@@ -21,6 +21,7 @@ pub mod config;
 mod context_action;
 pub mod dialog;
 mod key_bind;
+mod launch_policy;
 mod layout_view;
 pub(crate) mod large_image;
 pub(crate) mod load_image;
